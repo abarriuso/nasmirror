@@ -6,6 +6,11 @@
 # the current user (no admin needed) and adds nasmirror.exe to the user PATH.
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 redraws its progress bar for every chunk, which makes
+# Invoke-WebRequest many times slower; and on some Windows 10 setups it does not
+# offer TLS 1.2, which GitHub requires.
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $Repo = 'abarriuso/nasmirror'
 
 if ($env:OS -ne 'Windows_NT') {
@@ -25,6 +30,18 @@ if (-not $asset) {
 $setup = Join-Path ([System.IO.Path]::GetTempPath()) $asset.name
 Write-Host "Downloading $($asset.name) ($($release.tag_name))..."
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $setup -UseBasicParsing
+
+# GitHub publishes the SHA-256 of every release file: a truncated or altered
+# download is not run.
+if ($asset.digest -match '^sha256:([0-9a-fA-F]{64})$') {
+    $expected = $Matches[1]
+    $actual = (Get-FileHash -Path $setup -Algorithm SHA256).Hash
+    if ($actual -ne $expected) {
+        Remove-Item $setup -Force -ErrorAction SilentlyContinue
+        Write-Error "The download does not match the release (SHA-256 $actual, expected $expected). Nothing was installed."
+        return
+    }
+}
 
 Write-Host 'Installing...'
 $proc = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
