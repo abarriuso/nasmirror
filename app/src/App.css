@@ -152,9 +152,10 @@
 .app-main::-webkit-scrollbar-corner {
   background: transparent;
 }
+/* The content runs to the same right edge as the header; forms and
+   results keep their own reading width. */
 .screen {
   width: 100%;
-  max-width: 1000px;
 }
 /* The copy takes the whole window. */
 .app-main--job {

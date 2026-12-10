@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "NASMirror — mirror folders to NAS and drives",
+        "title": "NASMirror",
         "width": 1180,
         "height": 780,
         "minWidth": 860,
@@ -22,7 +22,10 @@
         "maximizable": true,
         "minimizable": true,
         "center": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "label": "main",
+        "backgroundColor": "#0c0c0b",
+        "theme": "Dark"
       }
     ],
     "security": {

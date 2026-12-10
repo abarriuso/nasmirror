@@ -328,7 +328,10 @@ mod tests {
             classify_cat_config(Some(1), "Fatal: wrong password or no key found"),
             Err(ResticError::WrongPassword)
         ));
-        match classify_cat_config(Some(11), "Fatal: unable to create lock in backend: repository is already locked") {
+        match classify_cat_config(
+            Some(11),
+            "Fatal: unable to create lock in backend: repository is already locked",
+        ) {
             Err(ResticError::Failed(msg)) => assert!(msg.contains("already locked")),
             _ => panic!("expected Failed"),
         }

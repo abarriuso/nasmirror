@@ -33,8 +33,8 @@ interface Props {
 const WINDOW_MS = 60_000
 /** As the ring's "now" (LAG_MS in the renderer). */
 const LAG_MS = 800
-/** The ring is smoothed over about 5 s: read a moment over the same span. */
-const READ_SPAN_MS = 2_500
+/** The ring is smoothed over about 10 s: read a moment over the same span. */
+const READ_SPAN_MS = 5_000
 const REFRESH_MS = 250
 
 interface Reading {

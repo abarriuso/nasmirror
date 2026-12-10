@@ -39,11 +39,11 @@ const LAG_MS = 800
 /** Values across the minute; the texture's width. */
 const COLUMNS = 256
 /**
- * A triangular window about 5 s wide smooths the minute into a shape you can
+ * A triangular window about 10 s wide smooths the minute into a shape you can
  * read: robocopy reports in bursts as files finish, and every burst left a
  * facet on the ring's top face.
  */
-const TAPS = 21
+const TAPS = 41
 const MIN_TOP_BYTES_PER_SEC = 1024 * 1024
 /** The fastest speed of the minute sits this far below the ring's tallest. */
 const HEADROOM = 1.15
@@ -356,7 +356,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   const onMove = (e: PointerEvent) => {
     if (!dragging) return
     cam.toYaw -= (e.clientX - lastX) * 0.006
-    cam.toPitch = clamp(cam.toPitch + (e.clientY - lastY) * 0.004, -0.25, 0.5)
+    cam.toPitch = clamp(cam.toPitch + (e.clientY - lastY) * 0.004, -0.25, 0.22)
     lastX = e.clientX
     lastY = e.clientY
   }

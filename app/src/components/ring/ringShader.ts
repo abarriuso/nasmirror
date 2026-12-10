@@ -176,7 +176,8 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   if (p.z < 0.0 && abs(abs(p.x) - 0.016) < 0.003) col = ORANGE * (1.4 + 3.2 * uNow);
   // A line of light inside: how much is copied, brightest at its head.
   if (r < RM - RW + 0.012 && n.y < 0.5 && dot(n, rad) < 0.0) {
-    float lit = step(u, uProg);
+    // Soft at both ends, so the light fades in at twelve and out at its head.
+    float lit = smoothstep(uProg + 0.004, uProg - 0.004, u) * smoothstep(0.0, 0.006, u);
     float tail = 0.3 + 0.7 * smoothstep(0.0, uProg, u);
     float band = smoothstep(0.022, 0.028, p.y) * (1.0 - smoothstep(0.04, 0.046, p.y));
     col += ORANGE * lit * tail * (3.4 * band + 0.6 * exp(-max(p.y - 0.04, 0.0) / 0.045));
@@ -208,7 +209,13 @@ void main(){
     float t2 = march(p + rr * 0.002, rr);
     if (t2 > 0.0) { vec3 q = p + rr * t2; col += shade(q, nrm(q), rr) * 0.06 * exp(-t2 * 3.0); }
     float inner = RM - RW - r;
-    if (inner > 0.0) { float u = uOf(p); col += ORANGE * 0.2 * step(u, uProg) * (0.3 + 0.7 * smoothstep(0.0, uProg, u)) * exp(-inner * 14.0); }
+    // The light thrown on the floor inside fades over a wide angle at its ends:
+    // a sharp cut there drew a dark wedge with straight edges.
+    if (inner > 0.0) {
+      float u = uOf(p);
+      float spill = smoothstep(uProg + 0.05, uProg - 0.03, u) * smoothstep(0.0, 0.05, u);
+      col += ORANGE * 0.2 * spill * (0.3 + 0.7 * smoothstep(0.0, uProg, u)) * exp(-inner * 14.0);
+    }
     float dn = length(p.xz - vec2(0.0, -RM));
     col += ORANGE * 0.16 * (0.4 + uNow) * exp(-dn * dn * 12.0);
     // The floor melts into the page before the canvas ends: no edge to see.

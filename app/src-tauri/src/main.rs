@@ -35,7 +35,11 @@ fn main() {
         Err(e) => {
             let _ = e.print();
             // `--help` and `--version` come this way too, and are not errors.
-            std::process::exit(if e.use_stderr() { EXIT_BAD_ARGUMENTS } else { 0 });
+            std::process::exit(if e.use_stderr() {
+                EXIT_BAD_ARGUMENTS
+            } else {
+                0
+            });
         }
     };
     if let Some(name) = cli.job {
@@ -131,9 +135,14 @@ mod tests {
     #[test]
     fn bad_arguments_are_not_read_as_cancelled() {
         for args in [&["nasmirror", "--dryrun"][..], &["nasmirror", "--job"][..]] {
-            assert!(Cli::try_parse_from(args).unwrap_err().use_stderr(), "{args:?}");
+            assert!(
+                Cli::try_parse_from(args).unwrap_err().use_stderr(),
+                "{args:?}"
+            );
         }
         // Not errors: they exit with 0.
-        assert!(!Cli::try_parse_from(["nasmirror", "--help"]).unwrap_err().use_stderr());
+        assert!(!Cli::try_parse_from(["nasmirror", "--help"])
+            .unwrap_err()
+            .use_stderr());
     }
 }
