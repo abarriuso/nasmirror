@@ -183,7 +183,18 @@ export const JobView = memo(function JobView({
           )}
         </div>
 
-        <RingGauge samples={samples} progress={copying ? progress : 0} fallback={<SpeedChart samples={samples} />} />
+        <RingGauge
+          samples={samples}
+          progress={copying ? progress : 0}
+          totals={{
+            percent: `${pct}%`,
+            data: `${doneText} of ${totalText}`,
+            files: `${formatCount(filesDone)} of ${formatCount(filesTotal)} files`,
+            eta: eta ? `${eta.startsWith('less') ? '' : 'about '}${eta} left` : null,
+            deleted: itemsToDelete > 0 ? `${formatCount(itemsDeleted)} of ${formatCount(itemsToDelete)} deleted` : null,
+          }}
+          fallback={<SpeedChart samples={samples} />}
+        />
       </div>
 
 

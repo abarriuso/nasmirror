@@ -9,9 +9,25 @@ export interface RingInput {
   progress: number
 }
 
+/** What is under the pointer: a moment of the minute, the slot (now), or the inside (the copy). */
+export type RingSpot = { kind: 'moment'; u: number } | { kind: 'now' } | { kind: 'inside' }
+
 export interface RingRenderer {
+  /** What is under a point of the page, in client coordinates; null off the ring. */
+  pick(clientX: number, clientY: number): RingSpot | null
+  /** Marks a moment on the ring (0 to 1 from a minute ago to now), or nothing. */
+  setHover(u: number | null): void
   destroy(): void
 }
+
+// The camera and ring of the shader, for picking: keep in step with ringShader.ts.
+const CAM_TARGET = [0, 0.05, 0]
+const CAM_DIST = 6
+const CAM_PITCH = 0.62
+const CAM_FOCAL = 2.3
+const RING_RADIUS = 1
+const RING_HALF_WIDTH = 0.2
+const PICK_HEIGHT = 0.12
 
 const WINDOW_MS = 60_000
 /**
@@ -76,6 +92,8 @@ interface Gpu {
   uCam: WebGLUniformLocation | null
   uProg: WebGLUniformLocation | null
   uNow: WebGLUniformLocation | null
+  uHover: WebGLUniformLocation | null
+  uTime: WebGLUniformLocation | null
 }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
@@ -131,6 +149,8 @@ function setUp(gl: WebGLRenderingContext): Gpu | null {
     uCam: U('uCam'),
     uProg: U('uProg'),
     uNow: U('uNow'),
+    uHover: U('uHover'),
+    uTime: U('uTime'),
   }
 }
 
@@ -185,6 +205,11 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   let calibrating = true
   let calibratedFrames = 0
   let calibratedMs = 0
+
+  // The camera as last drawn, and the moment marked.
+  let drawnYaw = 0
+  let drawnPitch = 0
+  let hover = -1
 
   let raf = 0
   let visible = true
@@ -272,7 +297,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     lastFrame = t
     const still = reduced?.matches ?? false
     const settling = Math.abs(cam.toYaw - cam.yaw) + Math.abs(cam.toPitch - cam.pitch) > 0.0005
-    const every = calibrating || dragging || settling ? 0 : still ? REDUCED_FRAME_MS : IDLE_FRAME_MS
+    const every = calibrating || dragging || settling || hover >= 0 ? 0 : still ? REDUCED_FRAME_MS : IDLE_FRAME_MS
     if (t - lastDraw < every - 1) return
     const drawDt = lastDraw ? Math.min(0.25, (t - lastDraw) / 1000) : dt
     lastDraw = t
@@ -283,7 +308,11 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     upload(Date.now(), drawDt)
     const sway = still ? 0 : Math.sin((t / 1000) * SWAY_RATE) * SWAY_RAD
     gl!.uniform2f(gpu.uRes, canvas.width, canvas.height)
-    gl!.uniform2f(gpu.uCam, sway + cam.yaw, cam.pitch)
+    drawnYaw = sway + cam.yaw
+    drawnPitch = cam.pitch
+    gl!.uniform2f(gpu.uCam, drawnYaw, drawnPitch)
+    gl!.uniform1f(gpu.uHover, dragging ? -1 : hover)
+    gl!.uniform1f(gpu.uTime, (t / 1000) % 1000)
     gl!.drawArrays(gl!.TRIANGLES, 0, 6)
   }
 
@@ -355,7 +384,45 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
 
   run()
 
+  /** The ray through a point of the canvas, as the shader casts it, onto the ring's mid-height. */
+  function pick(clientX: number, clientY: number): RingSpot | null {
+    if (dragging) return null
+    const rect = canvas.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    const ux = ((clientX - rect.left) / rect.width - 0.5) * (rect.width / rect.height)
+    const uy = 0.5 - (clientY - rect.top) / rect.height
+    const pitch = CAM_PITCH + drawnPitch
+    const ro = [
+      CAM_TARGET[0] + CAM_DIST * Math.cos(pitch) * Math.sin(drawnYaw),
+      CAM_TARGET[1] + CAM_DIST * Math.sin(pitch),
+      CAM_TARGET[2] + CAM_DIST * Math.cos(pitch) * Math.cos(drawnYaw),
+    ]
+    const norm = (v: number[]) => {
+      const l = Math.hypot(v[0], v[1], v[2])
+      return v.map((c) => c / l)
+    }
+    const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    const f = norm(CAM_TARGET.map((c, i) => c - ro[i]))
+    const r = norm(cross(f, [0, 1, 0]))
+    const up = cross(r, f)
+    const rd = norm([0, 1, 2].map((i) => f[i] * CAM_FOCAL + r[i] * ux + up[i] * uy))
+    if (rd[1] >= 0) return null
+    const t = (PICK_HEIGHT - ro[1]) / rd[1]
+    const x = ro[0] + rd[0] * t
+    const z = ro[2] + rd[2] * t
+    const radius = Math.hypot(x, z)
+    if (radius < RING_RADIUS - RING_HALF_WIDTH - 0.04) return { kind: 'inside' }
+    if (radius > RING_RADIUS + RING_HALF_WIDTH + 0.1) return null
+    const u = (((Math.atan2(x, -z) / (2 * Math.PI)) % 1) + 1) % 1
+    if (u < 0.012 || u > 0.988) return { kind: 'now' }
+    return { kind: 'moment', u }
+  }
+
   return {
+    pick,
+    setHover(u) {
+      hover = u === null ? -1 : clamp(u, 0, 1)
+    },
     destroy() {
       stop()
       resizeObserver.disconnect()

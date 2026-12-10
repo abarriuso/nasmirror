@@ -1523,3 +1523,78 @@ input[type='radio'] {
     transition: none;
   }
 }
+
+/* ── Reading the ring ─────────────────────────────────────────────
+   What is under the pointer, on a pane of smoked glass. */
+.ring__canvas--reading {
+  cursor: crosshair;
+}
+.ring-tip {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px 13px;
+  background: rgb(18 18 17 / 0.82);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  pointer-events: none;
+  animation: tip-in 0.25s var(--ease-out);
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+.ring-tip--slow {
+  border-left-color: var(--warning);
+}
+.ring-tip--fast {
+  border-left-color: var(--success);
+}
+.ring-tip__eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+.ring-tip__value {
+  font-size: 26px;
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0 2px;
+}
+.ring-tip__line {
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ring-tip__file {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ring-tip__note {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring-tip {
+    animation: none;
+  }
+}

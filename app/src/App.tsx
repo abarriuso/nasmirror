@@ -290,7 +290,17 @@ export default function App() {
             event.items_deleted,
             j.itemsToDelete,
           )
-          const samples = [...j.samples, { tMs, bytesPerSec, itemsPerSec, progress }]
+          const samples = [
+            ...j.samples,
+            {
+              tMs,
+              bytesPerSec,
+              itemsPerSec,
+              progress,
+              file: event.current_file || undefined,
+              deleted: event.current_file ? event.current_deleted : undefined,
+            },
+          ]
           const cutoff = tMs - 65_000
           while (samples.length > 1 && samples[0].tMs < cutoff) samples.shift()
           return {

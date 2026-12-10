@@ -12,6 +12,8 @@
  *   uNow   the current speed on the same scale as uData
  *   uCam   yaw and pitch added to the resting camera (sway and dragging)
  *   uRes   the drawing buffer's size in pixels
+ *   uTime  seconds, for the grain
+ *   uHover where the pointer is around the ring, 0 to 1; below 0 when it is not on it
  */
 
 export const VERTEX_SHADER = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}'
@@ -23,6 +25,8 @@ uniform sampler2D uData;
 uniform vec2 uCam;
 uniform float uProg;
 uniform float uNow;
+uniform float uHover;
+uniform float uTime;
 
 // The page's background (#0C0C0B) in linear light before encode(): the canvas
 // has no edge against the page.
@@ -96,6 +100,31 @@ float march(vec3 ro, vec3 rd){
   return -1.0;
 }
 
+// How shut in a point is (inner corners, the foot of a wall): darker there.
+float occlusion(vec3 p, vec3 n){
+  float o = 0.0, w = 1.0;
+  for (int i = 1; i <= 5; i++) {
+    float h = 0.006 + 0.016 * float(i * i) * 0.5;
+    o += (h - map(p + n * h) / 0.6) * w;
+    w *= 0.62;
+  }
+  return clamp(1.0 - 3.2 * o, 0.0, 1.0);
+}
+
+// The softbox overhead, seen from the floor: a soft shadow round the ring.
+float softShadow(vec3 ro, vec3 rd){
+  float res = 1.0, t = 0.02;
+  for (int i = 0; i < 28; i++) {
+    float h = map(ro + rd * t) / 0.6;
+    res = min(res, 10.0 * h / t);
+    t += clamp(h, 0.015, 0.12);
+    if (res < 0.002 || t > 1.6) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
 // The head of the line of light: where the copy has got to.
 vec3 headPos(){ float a = uProg * 6.2831853; float r = RM - RW - 0.004; return vec3(sin(a) * r, 0.034, -cos(a) * r); }
 
@@ -107,13 +136,22 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   // Turned on a lathe: fine circular grooves on the top face.
   if (top) n = normalize(n + rad * 0.01 * sin(r * 700.0));
   vec3 rf = reflect(rd, n);
-  // Brushed: the reflection smeared along the grooves.
+  vec3 bt = normalize(cross(n, tg) + 0.0001);
+  // Brushed satin: the reflection smeared along the grooves, a little across.
   vec3 e = vec3(0.0);
-  for (int k = -2; k <= 2; k++) e += env(normalize(rf + tg * 0.07 * float(k)));
-  e /= 5.0;
+  float wsum = 0.0;
+  for (int k = -3; k <= 3; k++) {
+    float w = exp(-float(k * k) / 5.0);
+    e += env(normalize(rf + tg * 0.055 * float(k))) * w;
+    wsum += w;
+  }
+  e += env(normalize(rf + bt * 0.03)) * 0.6 + env(normalize(rf - bt * 0.03)) * 0.6;
+  e /= wsum + 1.2;
   float fr = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
-  vec3 F0 = vec3(0.82, 0.81, 0.79);
-  vec3 col = e * (F0 + (1.0 - F0) * fr) + vec3(0.004);
+  // Aluminium: bright and a touch cool, nearly white at grazing angles.
+  vec3 F0 = vec3(0.913, 0.921, 0.925);
+  float ao = occlusion(p, n);
+  vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.35 + 0.65 * ao) + vec3(0.003) * ao;
   float u = uOf(p);
   // Engraved bezel: a tick every 5 s, a finer one every second.
   if (top) {
@@ -125,6 +163,14 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
     float g5 = (1.0 - smoothstep(0.0035, 0.0065, a5)) * band5;
     float g1 = (1.0 - smoothstep(0.0018, 0.0038, a1)) * band1;
     col *= 1.0 - 0.78 * max(g5, g1 * 0.55);
+  }
+  // The moment under the pointer: a hairline of light across the ring.
+  if (uHover >= 0.0) {
+    float du = abs(fract(u - uHover + 0.5) - 0.5) * 6.2831853 * r;
+    float mark = 1.0 - smoothstep(0.004, 0.009, du);
+    float halo = exp(-du * du / 0.004);
+    col = mix(col, vec3(1.0, 0.97, 0.92) * (top ? 2.2 : 1.4), mark * 0.9);
+    col += ORANGE * 0.12 * halo;
   }
   // The slot at twelve glows with the speed: that is now.
   if (p.z < 0.0 && abs(abs(p.x) - 0.016) < 0.003) col = ORANGE * (1.4 + 3.2 * uNow);
@@ -154,7 +200,10 @@ void main(){
     vec3 p = ro + rd * tf;
     float r = length(p.xz);
     float ao = clamp(map(p + vec3(0.0, 0.04, 0.0)) / 0.16, 0.0, 1.0);
-    col = BG * (0.3 + 0.7 * ao);
+    // A faint pool of light under the softbox, and the ring's shadow in it.
+    float sh = softShadow(p + vec3(0.0, 0.001, 0.0), normalize(vec3(-0.12, 1.0, 0.22)));
+    float pool = exp(-dot(p.xz, p.xz) * 0.6);
+    col = BG * (0.3 + 0.7 * ao) + vec3(0.0062, 0.006, 0.0056) * pool * (0.15 + 0.85 * sh) * ao;
     vec3 rr = reflect(rd, vec3(0.0, 1.0, 0.0));
     float t2 = march(p + rr * 0.002, rr);
     if (t2 > 0.0) { vec3 q = p + rr * t2; col += shade(q, nrm(q), rr) * 0.06 * exp(-t2 * 3.0); }
@@ -162,6 +211,9 @@ void main(){
     if (inner > 0.0) { float u = uOf(p); col += ORANGE * 0.2 * step(u, uProg) * (0.3 + 0.7 * smoothstep(0.0, uProg, u)) * exp(-inner * 14.0); }
     float dn = length(p.xz - vec2(0.0, -RM));
     col += ORANGE * 0.16 * (0.4 + uNow) * exp(-dn * dn * 12.0);
+    // The floor melts into the page before the canvas ends: no edge to see.
+    vec2 fc = min(gl_FragCoord.xy, uRes - gl_FragCoord.xy) / uRes.y;
+    col = mix(BG, col, smoothstep(0.0, 0.2, min(fc.x, fc.y)));
   }
   // Soft bloom round the two lights.
   vec3 L1 = vec3(0.0, 0.1, -RM), L2 = headPos();
@@ -171,6 +223,8 @@ void main(){
   tl = max(dot(L2 - ro, rd), 0.0);
   float d2 = length(ro + rd * tl - L2);
   if (uProg > 0.0005 && (t < 0.0 || tl < t + 0.02)) col += ORANGE * 0.03 / (1.0 + d2 * d2 * 2500.0);
-  gl_FragColor = vec4(encode(col), 1.0);
+  // Film grain, a third of a step: no banding in the dark gradients.
+  vec3 c = encode(col) + (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 193.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(c, 1.0);
 }
 `
