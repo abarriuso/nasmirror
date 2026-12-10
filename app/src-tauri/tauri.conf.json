@@ -47,7 +47,10 @@
         "languages": [
           "English",
           "Spanish"
-        ]
+        ],
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp"
       }
     }
   }
