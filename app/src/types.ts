@@ -23,6 +23,8 @@ export interface AdvancedOptions {
   exclude_dirs: string[]
   exclude_files: string[]
   extra_flags: string[]
+  /** Copy what junctions and folder symlinks point to; skipped by default (/XJD). */
+  follow_links: boolean
 }
 
 export type Engine = 'robocopy' | 'restic'
@@ -53,7 +55,25 @@ export interface JobRequest {
   dry_run: boolean
   /** What the preview found: the confirmed copy starts without scanning again. */
   preview?: ScanTotals | null
+  /** When the preview was made, and of which drive (from its `scan_result`). */
+  preview_stamp?: PreviewStamp | null
+  /** What the preview found to copy: the copy reports what it has copied in the same rows. */
+  planned?: Breakdown | null
 }
+
+/** When a scan was made, and of which destination drive. Mirrors `PreviewStamp` in types.rs. */
+export interface PreviewStamp {
+  /** Milliseconds since the Unix epoch (comparable with `Date.now()`). */
+  scanned_at_ms: number
+  /** Serial of the destination's local disk; `null` for a network destination. */
+  volume_serial: number | null
+}
+
+/**
+ * How long a preview may be confirmed for (PREVIEW_MAX_AGE_MS in the engine,
+ * which refuses an older one). Past it the window analyses again instead.
+ */
+export const PREVIEW_MAX_AGE_MS = 15 * 60 * 1000
 
 /** What a robocopy scan found to do. */
 export interface ScanTotals {
@@ -64,6 +84,54 @@ export interface ScanTotals {
   dirs_to_create: number
   /** Size of the files `files_to_delete` counts (mirror mode). */
   bytes_to_delete: number
+}
+
+/** What a file is, judged by its extension (src-tauri/src/engine/breakdown.rs). */
+export type FileKind =
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'document'
+  | 'code'
+  | 'archive'
+  | 'disk_image'
+  | 'program'
+  | 'other'
+
+/** A number of files and their size. */
+export interface Tally {
+  files: number
+  bytes: number
+}
+
+export interface KindTally extends Tally {
+  kind: FileKind
+}
+
+export interface ExtensionTally extends Tally {
+  /** Lower case, without the dot; empty for files with no extension. */
+  ext: string
+  kind: FileKind
+}
+
+/** A folder and the folders below it that hold the most; its tally counts everything under it. */
+export interface FolderNode extends Tally {
+  /** Empty for the source itself. */
+  name: string
+  children: FolderNode[]
+}
+
+/** What a job copies (or has copied), by kind of file, folder and size. */
+export interface Breakdown {
+  /** The kinds with any files, largest first. */
+  kinds: KindTally[]
+  /** The largest extensions. */
+  extensions: ExtensionTally[]
+  /** One entry per size class: `size_bounds[i]` is the upper bound of class `i`; the last has none. */
+  sizes: Tally[]
+  size_bounds: number[]
+  /** The source, with everything in it. */
+  folders: FolderNode
 }
 
 /** What mirror mode would delete under one item at the top of the destination. */
@@ -85,6 +153,8 @@ export type Outcome =
   | 'no_changes'
   | 'success'
   | 'success_with_mismatches'
+  /** It went to the end, but some files or folders could not be copied. */
+  | 'completed_with_errors'
   | 'failed'
   | 'cancelled'
   | 'connection_error'
@@ -172,6 +242,8 @@ export type JobEvent =
       dirs_scanned: number
       /** Empty once the scan has finished. */
       current_dir: string
+      /** What it has found to copy so far. */
+      breakdown: Breakdown
     } & ScanTotals)
   | ({
       type: 'scan_result'
@@ -184,8 +256,14 @@ export type JobEvent =
       deletion_groups: number
       /** Why these deletions need an explicit yes before copying; `null` when routine. */
       confirm_deletions: string | null
+      /** What would be copied, by kind, folder and size. */
+      breakdown: Breakdown
+      /** Sent back when the preview is confirmed: a stale one is refused. */
+      preview_stamp: PreviewStamp
     } & ScanTotals)
   | ({ type: 'progress' } & ProgressSample)
+  /** What the copy has copied so far, in the rows of the scan's breakdown, about once a second. */
+  | { type: 'copy_breakdown'; job_id: string; breakdown: Breakdown }
   | { type: 'finished'; job_id: string; result: JobResult }
 
 export function emptyAdvanced(): AdvancedOptions {
@@ -199,6 +277,7 @@ export function emptyAdvanced(): AdvancedOptions {
     exclude_dirs: [],
     exclude_files: [],
     extra_flags: [],
+    follow_links: false,
   }
 }
 

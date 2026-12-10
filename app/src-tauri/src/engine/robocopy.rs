@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::process::{Child, Command};
 
+use super::breakdown::{Breakdown, BreakdownSnapshot};
 use super::console::ConsoleLines;
 use super::types::{AdvancedOptions, CopyMode, DeletionGroup, RobocopySummary, ScanTotals};
 
@@ -28,6 +29,14 @@ pub fn common_args(mode: CopyMode, adv: &AdvancedOptions) -> Vec<String> {
         format!("/R:{}", adv.retries),
         format!("/W:{}", adv.wait_secs),
     ];
+    // Folder links (junctions, directory symlinks) are skipped unless the job
+    // asks to follow them: followed, they loop in user profiles and fail on
+    // links Windows cannot open (made under WSL). Like any exclusion, it also
+    // keeps the destination's copy of a skipped link from being deleted as
+    // an extra.
+    if !adv.follow_links {
+        args.push("/XJD".into());
+    }
     if adv.fat_time_tolerance {
         args.push("/FFT".into());
     }
@@ -103,15 +112,28 @@ pub enum RcLine {
 /// the source. `validate_paths` guarantees that neither folder contains the
 /// other.
 pub struct LineParser {
+    /// Lower-case source with a trailing `\`.
+    src_prefix: String,
     /// Lower-case destination with a trailing `\`.
     dst_prefix: String,
 }
 
 impl LineParser {
-    pub fn new(dst: &str) -> Self {
+    pub fn new(src: &str, dst: &str) -> Self {
+        let prefix = |path: &str| format!("{}\\", super::normalize(&super::lexical_normalize(path)));
         Self {
-            dst_prefix: format!("{}\\", super::normalize(&super::lexical_normalize(dst))),
+            src_prefix: prefix(src),
+            dst_prefix: prefix(dst),
         }
+    }
+
+    /// `path` below the source (`Trips\2015\a.jpg`), or as it is if robocopy
+    /// printed it some other way.
+    pub fn relative_to_source<'a>(&self, path: &'a str) -> &'a str {
+        path.get(..self.src_prefix.len())
+            .filter(|head| head.to_lowercase() == self.src_prefix)
+            .and_then(|_| path.get(self.src_prefix.len()..))
+            .unwrap_or(path)
     }
 
     /// The first component of `path` below the destination: the folder (or
@@ -341,6 +363,17 @@ pub struct ScanOutcome {
     /// How many items at the top of the destination would be deleted in
     /// all, named in `deletions` or not.
     pub deletion_groups: u64,
+    /// What would be copied, by kind of file, folder and size.
+    pub breakdown: BreakdownSnapshot,
+}
+
+/// How far the scan has got, as `scan` reports it a few times a second.
+pub struct ScanSoFar<'a> {
+    pub dirs_scanned: u64,
+    /// The source folder it is in; empty once it has finished.
+    pub current_dir: &'a str,
+    pub totals: ScanTotals,
+    pub breakdown: &'a Breakdown,
 }
 
 /// How many top-level items of the destination the preview names.
@@ -399,14 +432,15 @@ pub async fn scan(
     mode: CopyMode,
     adv: &AdvancedOptions,
     cancel: Arc<AtomicBool>,
-    mut report: impl FnMut(u64, &str, ScanTotals),
+    mut report: impl FnMut(ScanSoFar),
 ) -> std::io::Result<Option<ScanOutcome>> {
     let mut child = spawn_robocopy(src, dst, mode.robocopy_flag(), &scan_args(mode, adv))?;
     let stdout = child.stdout.take().expect("stdout piped");
     let mut reader = ConsoleLines::new(stdout);
-    let parser = LineParser::new(dst);
+    let parser = LineParser::new(src, dst);
 
     let mut found = ScanTotals::default();
+    let mut breakdown = Breakdown::default();
     let mut deletions = DeletionTally::default();
     let mut dirs_scanned = 0u64;
     let mut current_dir = String::new();
@@ -421,7 +455,12 @@ pub async fn scan(
         }
         if last_report.elapsed() >= SCAN_REPORT_INTERVAL {
             last_report = tokio::time::Instant::now();
-            report(dirs_scanned, &current_dir, found);
+            report(ScanSoFar {
+                dirs_scanned,
+                current_dir: &current_dir,
+                totals: found,
+                breakdown: &breakdown,
+            });
         }
         // Short timeout so `cancel` is checked, and progress reported, even
         // while robocopy is slow to write the next line.
@@ -435,9 +474,10 @@ pub async fn scan(
         };
         errors.push(&line);
         match parser.parse(&line) {
-            RcLine::File { bytes, .. } => {
+            RcLine::File { bytes, path } => {
                 found.files_to_copy += 1;
                 found.bytes_to_copy += bytes;
+                breakdown.add(parser.relative_to_source(&path), bytes);
             }
             // Without /PURGE robocopy lists extras but leaves them alone.
             RcLine::Extra { path, bytes } if mode == CopyMode::Mirror => {
@@ -458,7 +498,12 @@ pub async fn scan(
             }
         }
     }
-    report(dirs_scanned, "", found);
+    report(ScanSoFar {
+        dirs_scanned,
+        current_dir: "",
+        totals: found,
+        breakdown: &breakdown,
+    });
     let status = child.wait().await?;
     let code = status.code().unwrap_or(-1);
     let error = errors.summary();
@@ -494,6 +539,7 @@ pub async fn scan(
         warning,
         deletion_groups: deletions.groups.len() as u64,
         deletions: deletions.largest(super::folder_name(src).as_deref()),
+        breakdown: breakdown.snapshot(),
     }))
 }
 
@@ -649,7 +695,7 @@ mod tests {
     // Lines as printed by a real robocopy with /BYTES /NP /NC /NDL /FP.
     #[test]
     fn parse_line_file() {
-        let parser = LineParser::new(r"D:\mirror");
+        let parser = LineParser::new(r"C:\data", r"D:\mirror");
         match parser.parse("\t  \t\t   12345\tC:\\data\\photo.jpg") {
             RcLine::File { bytes, path } => {
                 assert_eq!(bytes, 12345);
@@ -663,7 +709,7 @@ mod tests {
     fn parse_line_extra_and_other() {
         // With /NC an extra file looks like a file to copy: only its path,
         // under the destination, gives it away. An extra folder has size -1.
-        let parser = LineParser::new(" d:/Mirror/ ");
+        let parser = LineParser::new(r"C:\data", " d:/Mirror/ ");
         assert!(matches!(
             parser.parse("\t  \t\t       2\tD:\\mirror\\old.txt"),
             RcLine::Extra { .. }
@@ -701,7 +747,7 @@ mod tests {
         let adv = AdvancedOptions::default();
         let cancel = Arc::new(AtomicBool::new(false));
 
-        let outcome = scan(&src_s, &dst_s, CopyMode::Mirror, &adv, cancel.clone(), |_, _, _| {})
+        let outcome = scan(&src_s, &dst_s, CopyMode::Mirror, &adv, cancel.clone(), |_| {})
             .await
             .unwrap()
             .unwrap();
@@ -720,7 +766,7 @@ mod tests {
             ]
         );
 
-        let add_only = scan(&src_s, &dst_s, CopyMode::Accumulate, &adv, cancel, |_, _, _| {})
+        let add_only = scan(&src_s, &dst_s, CopyMode::Accumulate, &adv, cancel, |_| {})
             .await
             .unwrap()
             .unwrap();
@@ -750,7 +796,7 @@ mod tests {
             CopyMode::Mirror,
             &AdvancedOptions::default(),
             Arc::new(AtomicBool::new(false)),
-            |dirs, dir, totals| reports.push((dirs, dir.to_string(), totals)),
+            |r| reports.push((r.dirs_scanned, r.current_dir.to_string(), r.totals)),
         )
         .await
         .unwrap()
@@ -761,6 +807,11 @@ mod tests {
         assert_eq!(outcome.totals.dirs_to_create, 4);
         let (dirs, current, totals) = reports.last().cloned().expect("a final report");
         assert_eq!((dirs, current.as_str(), totals.files_to_copy), (4, "", 1));
+        // Each file under its folders below the source, wherever the source is.
+        let b = &outcome.breakdown.folders.children[0];
+        assert_eq!((b.name.as_str(), b.tally.files), ("b", 1));
+        assert_eq!(b.children[0].name, "c");
+        assert_eq!(outcome.breakdown.kinds[0].kind, super::super::breakdown::FileKind::Document);
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -773,16 +824,27 @@ mod tests {
         };
         assert_eq!(
             scan_command_line(r"C:\My Files", r"\\nas\copy", CopyMode::Mirror, &adv),
-            "robocopy \"C:\\My Files\" \\\\nas\\copy /MIR /BYTES /NP /NC /FP /R:1 /W:2 \
+            "robocopy \"C:\\My Files\" \\\\nas\\copy /MIR /BYTES /NP /NC /FP /R:1 /W:2 /XJD \
              /XD \"System Volume Information\" /L"
         );
         assert!(copy_command_line(r"C:\a", r"D:\b", CopyMode::Accumulate, &adv)
-            .ends_with("/E /BYTES /NP /NC /FP /R:1 /W:2 /XD \"System Volume Information\" /NDL /MT:16"));
+            .ends_with("/E /BYTES /NP /NC /FP /R:1 /W:2 /XJD /XD \"System Volume Information\" /NDL /MT:16"));
+    }
+
+    #[test]
+    fn folder_links_are_skipped_unless_the_job_follows_them() {
+        let skipped = AdvancedOptions::default();
+        assert!(common_args(CopyMode::Mirror, &skipped).contains(&"/XJD".to_string()));
+        let followed = AdvancedOptions {
+            follow_links: true,
+            ..AdvancedOptions::default()
+        };
+        assert!(!common_args(CopyMode::Mirror, &followed).contains(&"/XJD".to_string()));
     }
 
     #[test]
     fn parse_line_folder() {
-        let parser = LineParser::new(r"D:\mirror");
+        let parser = LineParser::new(r"C:\data", r"D:\mirror");
         assert!(matches!(
             parser.parse("\t       3\tC:\\data\\photos\\"),
             RcLine::Dir { path } if path == "C:\\data\\photos\\"
@@ -806,7 +868,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
 
         for mode in [CopyMode::Mirror, CopyMode::Accumulate] {
-            let totals = scan(&src_s, &dst_s, mode, &adv, cancel.clone(), |_, _, _| {})
+            let totals = scan(&src_s, &dst_s, mode, &adv, cancel.clone(), |_| {})
                 .await
                 .unwrap()
                 .unwrap()
@@ -816,7 +878,7 @@ mod tests {
         }
 
         std::fs::create_dir_all(dst.join("empty")).unwrap();
-        let totals = scan(&src_s, &dst_s, CopyMode::Mirror, &adv, cancel, |_, _, _| {})
+        let totals = scan(&src_s, &dst_s, CopyMode::Mirror, &adv, cancel, |_| {})
             .await
             .unwrap()
             .unwrap()

@@ -118,7 +118,13 @@ export function HistoryPanel({ onClose }: Props) {
                 {entry.destination && (
                   <span className="history__meta history__meta--path">{entry.destination}</span>
                 )}
-                {entry.error && <span className="history__meta-error">{entry.error}</span>}
+                {entry.error && (
+                  <span
+                    className={`history__meta-error${badge?.tone === 'warn' ? ' history__meta-error--warn' : ''}`}
+                  >
+                    {entry.error}
+                  </span>
+                )}
               </div>
               <div className="history__actions">
                 {/* A job that fails before copying (connection, WoL) writes no

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::breakdown::BreakdownSnapshot;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyMode {
@@ -82,6 +84,12 @@ pub struct AdvancedOptions {
     pub exclude_files: Vec<String>,
     #[serde(default)]
     pub extra_flags: Vec<String>,
+    /// Copy what folder links (junctions and directory symbolic links) point
+    /// to. Off by default (robocopy `/XJD`): followed, they loop in user
+    /// profiles ("Application Data" pointing at its parent) and fail on
+    /// links Windows cannot open, such as those a Linux tool made under WSL.
+    #[serde(default)]
+    pub follow_links: bool,
 }
 fn default_threads() -> u32 {
     16
@@ -105,6 +113,7 @@ impl Default for AdvancedOptions {
             exclude_dirs: vec![],
             exclude_files: vec![],
             extra_flags: vec![],
+            follow_links: false,
         }
     }
 }
@@ -147,6 +156,28 @@ pub struct JobRequest {
     /// which on a large source over the network can take minutes.
     #[serde(default)]
     pub preview: Option<ScanTotals>,
+    /// When the preview was made, and of which drive, as its `ScanResult`
+    /// said: a preview that is too old, or of another disk, is refused.
+    #[serde(default)]
+    pub preview_stamp: Option<PreviewStamp>,
+    /// What the preview found to copy, by kind, folder and size: the copy
+    /// reports what it has copied in the same rows.
+    #[serde(default)]
+    pub planned: Option<BreakdownSnapshot>,
+}
+
+/// When a scan was made, and of which destination drive. A copy confirmed
+/// from a preview skips the scan, and with it the check of what mirror mode
+/// would delete: the preview must still describe the destination (see
+/// `preview_problem`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewStamp {
+    /// Milliseconds since the Unix epoch, on this computer's clock.
+    pub scanned_at_ms: u64,
+    /// Serial number of the destination's volume, for a local drive; `None`
+    /// for a network destination, or when Windows could not tell.
+    #[serde(default)]
+    pub volume_serial: Option<u32>,
 }
 
 /// What a robocopy scan (`/L`) found to do.
@@ -193,14 +224,19 @@ pub enum JobPhase {
 }
 
 /// Why the job ended. For robocopy it is derived from the real exit code
-/// (0-7 = success with varying detail, 8+ = failure; see the robocopy docs),
-/// never inferred from the progress reaching 100%.
+/// (0-7 = success with varying detail, 8 = some items failed, 16 = fatal;
+/// see the robocopy docs), never inferred from the progress reaching 100%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     NoChanges,
     Success,
     SuccessWithMismatches,
+    /// The run went to the end, but some files or folders could not be
+    /// copied or read (robocopy exit code 8, a restic snapshot missing
+    /// unreadable files). Everything else is in the copy: one unreadable
+    /// folder in a 50 GB copy is not the same as a copy that did not happen.
+    CompletedWithErrors,
     Failed,
     Cancelled,
     ConnectionError,
@@ -293,6 +329,9 @@ pub enum JobEvent {
         current_dir: String,
         #[serde(flatten)]
         totals: ScanTotals,
+        /// What it has found to copy so far, by kind, folder and size.
+        #[serde(default)]
+        breakdown: BreakdownSnapshot,
     },
     ScanResult {
         job_id: String,
@@ -314,8 +353,20 @@ pub enum JobEvent {
         /// `deletion_guard`); `None` when they are routine.
         #[serde(default)]
         confirm_deletions: Option<String>,
+        /// What would be copied, by kind, folder and size.
+        #[serde(default)]
+        breakdown: BreakdownSnapshot,
+        /// Sent back with the confirmation, so a stale preview is refused.
+        #[serde(default)]
+        preview_stamp: PreviewStamp,
     },
     Progress(ProgressSample),
+    /// What the copy has copied so far, in the rows of the scan's
+    /// breakdown, about once a second and once more at the end.
+    CopyBreakdown {
+        job_id: String,
+        breakdown: BreakdownSnapshot,
+    },
     Finished {
         job_id: String,
         result: JobResult,

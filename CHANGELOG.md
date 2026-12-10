@@ -5,6 +5,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- What a job copies, broken down live by type of file (photos, video,
+  documents, code…, with their extensions), by folder (a treemap you can
+  open folder by folder) and by size. It fills in while the scan compares,
+  shows the plan in the preview, fills up type by type and folder by folder
+  during the copy, and stays in the results. The size view says when most
+  files are small, which is what makes a copy over the network slow.
 - The preview and the copy show each step as it happens: checking the
   paths, waking the NAS, connecting to the share (and as which user),
   comparing, copying. Each has its time and the exact paths or command
@@ -17,8 +23,33 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   code, lists the steps with their commands, and shows the run's log in
   place.
 - The copy log starts with the exact robocopy command.
+- A run that copied everything but a few files or folders ends as
+  **"Finished, but some items were not copied"** (amber, exit code 7), naming
+  what is missing, instead of "Backup failed" (red, exit code 1). One file
+  open in another program, or one unreadable folder, no longer makes a 50 GB
+  copy read as if it had not happened. Robocopy's fatal errors (exit code 16)
+  still fail the run. A restic snapshot missing unreadable files ends the same
+  way, and exits with 7 instead of 4.
+- An advanced option to copy what folder links point to (see below).
+
+### Changed
+- **Folder links are skipped** (robocopy `/XJD`): junctions and directory
+  symbolic links are no longer followed. Followed, they looped in user
+  profiles ("Application Data" inside itself) and failed the run on links
+  Windows cannot open, such as a Python environment made under WSL
+  (`.venv\lib64`). A copy the destination already has of a skipped link is
+  kept, not deleted as an extra; it is just no longer updated. A job that
+  relies on a link to bring in another folder can follow links again in its
+  advanced options.
 
 ### Fixed
+- **A preview could be confirmed hours later, and the copy trusted it**:
+  confirming skips the second scan, and with it the check of what mirror
+  mode deletes. Left on screen while another disk took the destination's
+  drive letter, it deleted whatever that disk held that the source did not,
+  without asking. A preview now lasts 15 minutes: past that the window
+  analyses again and says why, and the engine refuses an older preview, or
+  one of a different disk, and copies or deletes nothing.
 - **Connecting to the NAS, and disconnecting after each job, closed files
   other programs had open on it**: a document opened from the share in Word
   or Excel lost its file, and with it any unsaved work. NASMirror now only

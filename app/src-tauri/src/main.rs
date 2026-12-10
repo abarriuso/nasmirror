@@ -11,7 +11,8 @@ use clap::Parser;
 /// Exit codes: 0 success (or nothing to copy), 1 failure, connection error or
 /// unreadable saved jobs, 2 cancelled, 3 job not found, 4 completed with
 /// mismatches, 5 the job needs a password and cannot run without the window,
-/// 6 the arguments were not understood.
+/// 6 the arguments were not understood, 7 completed, but some files or
+/// folders could not be copied.
 #[derive(Parser, Debug)]
 #[command(name = "nasmirror", version)]
 struct Cli {
@@ -101,6 +102,8 @@ fn run_headless(name: &str, dry_run: bool) -> i32 {
             restic_password: None,
             dry_run,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let log_dir = app_lib::profiles::log_dir();
         let result = app_lib::engine::run_job(&ctx, request, &log_dir, |_event| {}).await;
@@ -114,6 +117,7 @@ fn run_headless(name: &str, dry_run: bool) -> i32 {
         match result.outcome {
             Outcome::Success | Outcome::NoChanges => 0,
             Outcome::SuccessWithMismatches => 4,
+            Outcome::CompletedWithErrors => 7,
             Outcome::Cancelled => 2,
             Outcome::Failed | Outcome::ConnectionError => 1,
         }

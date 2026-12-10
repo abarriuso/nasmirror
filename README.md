@@ -227,9 +227,10 @@ by hand:
 | 1    | The copy failed, it could not connect, the saved jobs could not be read, a mirror run refused deletions that need a yes in the window, or another NASMirror (the window or another task) was already running a job (in the last two, nothing was copied or deleted) |
 | 2    | Cancelled                                                           |
 | 3    | Job not found                                                       |
-| 4    | Finished with warnings (robocopy: a name that is a file on one side and a folder on the other, not copied; restic: some files could not be read) |
+| 4    | Finished with warnings (robocopy: a name that is a file on one side and a folder on the other, not copied; restic: old versions could not be cleaned up) |
 | 5    | The job needs a password (network or restic) and cannot run headless |
 | 6    | The arguments were not understood (a typo such as `--dryrun`, or `--job` with no name) |
+| 7    | Finished, but some files or folders could not be copied or read (open in another program, no permission, a link Windows cannot open); everything else was copied. The history entry names them |
 
 ## Features
 

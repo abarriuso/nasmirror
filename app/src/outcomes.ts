@@ -22,6 +22,12 @@ export const OUTCOME: Record<
     icon: '!',
     tone: 'warn',
   },
+  completed_with_errors: {
+    title: 'Finished, but some items were not copied',
+    label: 'With errors',
+    icon: '!',
+    tone: 'warn',
+  },
   cancelled: { title: 'Backup cancelled', label: 'Cancelled', icon: '■', tone: 'warn' },
   failed: { title: 'Backup failed', label: 'Failed', icon: '✕', tone: 'error' },
   connection_error: { title: 'Could not connect', label: 'No connection', icon: '✕', tone: 'error' },
