@@ -1,3 +1,4 @@
+pub mod breakdown;
 pub mod children;
 pub mod console;
 pub mod netuse;
@@ -14,9 +15,10 @@ use std::time::Instant;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+use breakdown::Breakdown;
 use types::{
     CopyMode, DeletionGroup, Engine, EngineSummary, JobEvent, JobPhase, JobRequest, JobResult,
-    Outcome, Profile, ProgressSample, ResticSummary, RobocopySummary, ScanTotals,
+    Outcome, PreviewStamp, Profile, ProgressSample, ResticSummary, RobocopySummary, ScanTotals,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -298,6 +300,84 @@ pub fn deletion_guard(
     None
 }
 
+/// How long a preview may be confirmed for. A copy confirmed from a preview
+/// does not scan again, so what mirror mode deletes is what the preview
+/// showed only while the destination is still as it was.
+pub const PREVIEW_MAX_AGE_MS: u64 = 15 * 60 * 1000;
+
+/// Milliseconds since the Unix epoch: the clock `PreviewStamp` is on.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Why a preview can no longer stand in for a scan, or `None` when it can:
+/// it is recent, and the destination is still on the disk that was analysed
+/// (`current_serial` is that drive's serial now).
+pub fn preview_problem(
+    stamp: Option<&PreviewStamp>,
+    now_ms: u64,
+    current_serial: Option<u32>,
+) -> Option<String> {
+    let Some(stamp) = stamp else {
+        return Some("the preview cannot be checked against the destination".into());
+    };
+    let age_ms = now_ms.saturating_sub(stamp.scanned_at_ms);
+    if age_ms > PREVIEW_MAX_AGE_MS {
+        return Some(format!(
+            "the preview is {} minutes old, and the destination may have changed since",
+            age_ms / 60_000
+        ));
+    }
+    match (stamp.volume_serial, current_serial) {
+        (Some(then), Some(now)) if then != now => Some(
+            "the destination drive is not the disk the preview analysed: another disk has \
+             its letter now"
+                .into(),
+        ),
+        (Some(_), None) => Some("the destination drive the preview analysed is no longer there".into()),
+        _ => None,
+    }
+}
+
+/// Serial number of the local volume `path` is on (`E:\Backup` → the disk in
+/// E:). `None` for a network share or a mapped network drive, whose serial
+/// is whatever the server reports, and when Windows cannot tell.
+#[cfg(windows)]
+pub fn local_volume_serial(path: &str) -> Option<u32> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW};
+    /// `GetDriveTypeW` for a network drive.
+    const DRIVE_REMOTE: u32 = 4;
+
+    if is_network_path(path) {
+        return None;
+    }
+    let p = path.trim().as_bytes();
+    if p.len() < 2 || !p[0].is_ascii_alphabetic() || p[1] != b':' {
+        return None;
+    }
+    let root: Vec<u16> = format!("{}:\\", p[0] as char)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut serial = 0u32;
+    unsafe {
+        if GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE {
+            return None;
+        }
+        GetVolumeInformationW(PCWSTR(root.as_ptr()), None, Some(&mut serial), None, None, None).ok()?;
+    }
+    Some(serial)
+}
+
+#[cfg(not(windows))]
+pub fn local_volume_serial(_path: &str) -> Option<u32> {
+    None
+}
+
 /// A job is running in another NASMirror process.
 struct AnotherRun;
 
@@ -553,12 +633,36 @@ pub async fn run_job(
     // numbers only drive the progress bar, and robocopy itself decides what
     // to copy.
     let preview = req.preview.filter(|_| !dry_run);
+    // Skipping the scan skips the check of what mirror mode deletes, so the
+    // preview must still describe the destination: not hours old, and of the
+    // same disk (another one can take the drive letter of the one analysed).
+    if preview.is_some() {
+        if let Some(problem) = preview_problem(
+            req.preview_stamp.as_ref(),
+            now_ms(),
+            local_volume_serial(&profile.destination),
+        ) {
+            if let Some(share) = &share {
+                netuse::disconnect(share);
+            }
+            finish!(
+                Outcome::Failed,
+                None,
+                Some(format!(
+                    "nothing was copied or deleted: {problem}. Start the job again to analyse \
+                     the destination as it is now."
+                )),
+                log_path.display().to_string()
+            );
+        }
+    }
     let scan = if let Some(totals) = preview {
         robocopy::ScanOutcome {
             totals,
             warning: None,
             deletions: Vec::new(),
             deletion_groups: 0,
+            breakdown: req.planned.unwrap_or_default(),
         }
     } else {
         phase(
@@ -576,12 +680,13 @@ pub async fn run_job(
             profile.mode,
             &profile.advanced,
             ctx.cancel.clone(),
-            |dirs_scanned, current_dir, totals| {
+            |so_far| {
                 emit(JobEvent::ScanProgress {
                     job_id: job_id.clone(),
-                    dirs_scanned,
-                    current_dir: current_dir.to_string(),
-                    totals,
+                    dirs_scanned: so_far.dirs_scanned,
+                    current_dir: so_far.current_dir.to_string(),
+                    totals: so_far.totals,
+                    breakdown: so_far.breakdown.snapshot(),
                 })
             },
         )
@@ -631,6 +736,11 @@ pub async fn run_job(
         deletions: scan.deletions.clone(),
         deletion_groups: scan.deletion_groups,
         confirm_deletions: confirm_deletions.clone(),
+        breakdown: scan.breakdown.clone(),
+        preview_stamp: PreviewStamp {
+            scanned_at_ms: now_ms(),
+            volume_serial: local_volume_serial(&profile.destination),
+        },
     });
 
     // Unattended (no preview to confirm, not a dry run): large or odd
@@ -721,11 +831,15 @@ pub async fn run_job(
             let result_outcome = classify_exit_code(exit_code);
             // Robocopy explains failures only in its output: without this the
             // window would just say "failed" and leave the reason in the log.
-            let error = (result_outcome == Outcome::Failed).then(|| {
-                errors.unwrap_or_else(|| {
+            let error = match result_outcome {
+                Outcome::Failed => Some(errors.unwrap_or_else(|| {
                     format!("robocopy exited with code {exit_code}; the log has the details")
-                })
-            });
+                })),
+                Outcome::CompletedWithErrors => Some(errors.unwrap_or_else(|| {
+                    "some files or folders could not be copied; the log names them".into()
+                })),
+                _ => None,
+            };
             finish!(
                 result_outcome,
                 summary,
@@ -746,10 +860,13 @@ pub async fn run_job(
 
 /// Robocopy exit codes are a bitmask: 0 = nothing to do, 1 = files copied,
 /// 2 = extra files detected, 4 = mismatches, 8 = some copies failed,
-/// 16 = fatal error. Bits 8 and 16 are real failures.
+/// 16 = fatal error. 16 means robocopy stopped; with 8 it went to the end
+/// and only the items it names are missing.
 fn classify_exit_code(code: i32) -> Outcome {
-    if code & 16 != 0 || code & 8 != 0 {
+    if code & 16 != 0 {
         Outcome::Failed
+    } else if code & 8 != 0 {
+        Outcome::CompletedWithErrors
     } else if code & 4 != 0 {
         Outcome::SuccessWithMismatches
     } else {
@@ -758,6 +875,44 @@ fn classify_exit_code(code: i32) -> Outcome {
 }
 
 const PROGRESS_SAMPLE_INTERVAL_MS: u128 = 200;
+/// The breakdown of what has been copied is larger than a progress sample
+/// and changes more slowly: once a second is enough to watch it fill.
+const BREAKDOWN_INTERVAL_MS: u128 = 1_000;
+
+/// What the copy has done, from robocopy's file lines. A file is credited
+/// once the next file line arrives (or robocopy ends) with no error in
+/// between: a file that fails prints its line again for every retry, and
+/// counted on sight it was counted once per attempt, and as copied even
+/// when it never was.
+#[derive(Default)]
+struct CopyTally {
+    files: u64,
+    bytes: u64,
+    breakdown: Breakdown,
+    /// The file in hand: its size and its path below the source.
+    unconfirmed: Option<(u64, String)>,
+}
+
+impl CopyTally {
+    /// Robocopy has gone on to another file: the one before it is done.
+    fn started(&mut self, bytes: u64, relative_path: &str) {
+        self.confirm();
+        self.unconfirmed = Some((bytes, relative_path.to_string()));
+    }
+
+    /// The file in hand failed, and robocopy retries it or gives up.
+    fn failed(&mut self) {
+        self.unconfirmed = None;
+    }
+
+    fn confirm(&mut self) {
+        if let Some((bytes, path)) = self.unconfirmed.take() {
+            self.files += 1;
+            self.bytes += bytes;
+            self.breakdown.add(&path, bytes);
+        }
+    }
+}
 
 async fn run_copy(
     job_id: &str,
@@ -777,7 +932,7 @@ async fn run_copy(
 
     let stdout = child.stdout.take().ok_or("robocopy produced no output")?;
     let mut lines = console::ConsoleLines::new(stdout);
-    let parser = robocopy::LineParser::new(&profile.destination);
+    let parser = robocopy::LineParser::new(&profile.source, &profile.destination);
 
     let mut log_file = std::fs::File::create(log_path)
         .map(std::io::BufWriter::new)
@@ -804,13 +959,15 @@ async fn run_copy(
 
     let mut tail: Vec<String> = Vec::new();
     let mut errors = robocopy::ErrorLog::default();
-    let mut bytes_done = 0u64;
-    let mut files_done = 0u64;
-    // Size of the last file line, credited once the next file line arrives
-    // (or robocopy ends) with no error in between. A file that fails prints
-    // its line again for every retry: counted on sight, it was counted once
-    // per attempt, and as copied even when it never was.
-    let mut unconfirmed: Option<u64> = None;
+    let mut copied = CopyTally::default();
+    // What has been copied, in the rows of what the scan found to copy.
+    let copied_so_far = |copied: &CopyTally| {
+        if scan.breakdown.is_empty() {
+            copied.breakdown.snapshot()
+        } else {
+            copied.breakdown.project(&scan.breakdown)
+        }
+    };
     // In mirror mode each line for something only in the destination is a
     // deletion: counted, since a run can spend minutes deleting and copying
     // nothing.
@@ -821,6 +978,7 @@ async fn run_copy(
     let mut current_deleted = false;
     let start = Instant::now();
     let mut last_sample = 0u128;
+    let mut last_breakdown = 0u128;
 
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -838,10 +996,7 @@ async fn run_copy(
                 }
                 match parser.parse(&line) {
                     robocopy::RcLine::File { bytes, path } => {
-                        if let Some(done) = unconfirmed.replace(bytes) {
-                            bytes_done += done;
-                            files_done += 1;
-                        }
+                        copied.started(bytes, parser.relative_to_source(&path));
                         current_file = path;
                         current_deleted = false;
                     }
@@ -858,17 +1013,14 @@ async fn run_copy(
                     robocopy::RcLine::Dir { .. } => {}
                     robocopy::RcLine::Other(line) => {
                         if robocopy::is_error_line(&line) {
-                            unconfirmed = None;
+                            copied.failed();
                         }
                     }
                 }
             }
             Ok(Ok(None)) => {
                 // EOF: robocopy has exited, so its last file is done.
-                if let Some(done) = unconfirmed.take() {
-                    bytes_done += done;
-                    files_done += 1;
-                }
+                copied.confirm();
                 break;
             }
             Ok(Err(e)) => {
@@ -883,15 +1035,22 @@ async fn run_copy(
             emit(JobEvent::Progress(ProgressSample {
                 job_id: job_id.to_string(),
                 at_ms: now_ms as u64,
-                bytes_done,
-                bytes_total: scan.totals.bytes_to_copy.max(bytes_done),
-                files_done,
-                files_total: scan.totals.files_to_copy.max(files_done),
+                bytes_done: copied.bytes,
+                bytes_total: scan.totals.bytes_to_copy.max(copied.bytes),
+                files_done: copied.files,
+                files_total: scan.totals.files_to_copy.max(copied.files),
                 current_file: current_file.clone(),
                 current_deleted,
                 items_deleted,
                 bytes_deleted,
             }));
+        }
+        if now_ms - last_breakdown >= BREAKDOWN_INTERVAL_MS {
+            last_breakdown = now_ms;
+            emit(JobEvent::CopyBreakdown {
+                job_id: job_id.to_string(),
+                breakdown: copied_so_far(&copied),
+            });
         }
     }
 
@@ -902,13 +1061,17 @@ async fn run_copy(
     let exit_code = status.code().unwrap_or(-1);
 
     // Final sample: reflects the actual state rather than a forced 100%.
+    emit(JobEvent::CopyBreakdown {
+        job_id: job_id.to_string(),
+        breakdown: copied_so_far(&copied),
+    });
     emit(JobEvent::Progress(ProgressSample {
         job_id: job_id.to_string(),
         at_ms: start.elapsed().as_millis() as u64,
-        bytes_done,
-        bytes_total: scan.totals.bytes_to_copy.max(bytes_done),
-        files_done,
-        files_total: scan.totals.files_to_copy.max(files_done),
+        bytes_done: copied.bytes,
+        bytes_total: scan.totals.bytes_to_copy.max(copied.bytes),
+        files_done: copied.files,
+        files_total: scan.totals.files_to_copy.max(copied.files),
         current_file: String::new(),
         current_deleted: false,
         items_deleted,
@@ -931,10 +1094,10 @@ async fn run_copy(
     let summary = robocopy::parse_summary(&tail, exit_code).unwrap_or(RobocopySummary {
         exit_code,
         dirs_copied: 0,
-        files_copied: files_done,
+        files_copied: copied.files,
         files_failed: 0,
         files_extra: 0,
-        bytes_copied: bytes_done,
+        bytes_copied: copied.bytes,
         bytes_failed: 0,
     });
     Ok((exit_code, summary, errors.summary()))
@@ -1154,7 +1317,7 @@ async fn run_restic_job(
             Some(last) => format!("some files could not be read, so the snapshot is incomplete: {last}"),
             None => "some files could not be read, so the snapshot is incomplete (see the log)".into(),
         };
-        (Outcome::SuccessWithMismatches, Some(warning))
+        (Outcome::CompletedWithErrors, Some(warning))
     } else {
         let outcome = match &summary {
             Some(s) if s.files_new == 0 && s.files_changed == 0 => Outcome::NoChanges,
@@ -1273,6 +1436,8 @@ mod tests {
             restic_password: None,
             dry_run: true,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let logs = base.join("logs");
         let result = run_job(&JobContext::new("j1".into()), request, &logs, |_| {}).await;
@@ -1382,9 +1547,13 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let (result, events) = run_with_events(request, &base.join("logs")).await;
-        assert_eq!(result.outcome, Outcome::Failed);
+        // One file missing is not a failed copy: the rest is in it.
+        assert_eq!(result.outcome, Outcome::CompletedWithErrors);
+        assert!(base.join("dest").join("ok.txt").exists());
         assert!(result.has_log, "the log is where robocopy explains the failure");
         let error = result.error.unwrap_or_default();
         assert!(error.contains("locked.txt"), "{error}");
@@ -1500,6 +1669,8 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let (result, events) = run_with_events(request, &base.join("logs")).await;
 
@@ -1554,6 +1725,8 @@ mod tests {
             restic_password: None,
             dry_run: true,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let (_, events) = run_with_events(request, &base.join("logs")).await;
         let (deletions, groups, confirm) = events
@@ -1604,6 +1777,8 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let (result, _) = run_with_events(request, &logs).await;
         assert_eq!(result.outcome, Outcome::Failed);
@@ -1651,6 +1826,8 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: Some(preview),
+            preview_stamp: fresh_stamp(),
+            planned: None,
         };
         let (result, events) = run_with_events(request, &base.join("logs")).await;
         assert_eq!(result.outcome, Outcome::Success, "{:?}", result.error);
@@ -1702,6 +1879,8 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: None,
+            preview_stamp: None,
+            planned: None,
         };
         let result = run_job(&JobContext::new("j1".into()), request, &log_dir, |_| {}).await;
         assert_eq!(result.outcome, Outcome::Failed);
@@ -1755,8 +1934,137 @@ mod tests {
         assert_eq!(classify_exit_code(1), Outcome::Success);
         assert_eq!(classify_exit_code(3), Outcome::Success);
         assert_eq!(classify_exit_code(4), Outcome::SuccessWithMismatches);
-        assert_eq!(classify_exit_code(9), Outcome::Failed);
+        // 8: robocopy went to the end; only what it names is missing.
+        assert_eq!(classify_exit_code(8), Outcome::CompletedWithErrors);
+        assert_eq!(classify_exit_code(9), Outcome::CompletedWithErrors);
+        assert_eq!(classify_exit_code(12), Outcome::CompletedWithErrors);
+        // 16: it stopped.
         assert_eq!(classify_exit_code(16), Outcome::Failed);
+        assert_eq!(classify_exit_code(25), Outcome::Failed);
+    }
+
+    /// A stamp as a preview made just now of the temp folder's drive.
+    fn fresh_stamp() -> Option<PreviewStamp> {
+        Some(PreviewStamp {
+            scanned_at_ms: now_ms(),
+            volume_serial: local_volume_serial(&std::env::temp_dir().display().to_string()),
+        })
+    }
+
+    #[test]
+    fn a_preview_stands_in_for_a_scan_only_while_it_still_describes_the_destination() {
+        let now = 1_000_000_000_000;
+        let stamp = |minutes_ago: u64, serial: Option<u32>| PreviewStamp {
+            scanned_at_ms: now - minutes_ago * 60_000,
+            volume_serial: serial,
+        };
+        assert_eq!(preview_problem(Some(&stamp(2, Some(7))), now, Some(7)), None);
+        // A network destination has no serial to compare.
+        assert_eq!(preview_problem(Some(&stamp(14, None)), now, None), None);
+
+        let old = preview_problem(Some(&stamp(16, Some(7))), now, Some(7)).unwrap();
+        assert!(old.contains("16 minutes old"), "{old}");
+        let swapped = preview_problem(Some(&stamp(1, Some(7))), now, Some(8)).unwrap();
+        assert!(swapped.contains("another disk"), "{swapped}");
+        let gone = preview_problem(Some(&stamp(1, Some(7))), now, None).unwrap();
+        assert!(gone.contains("no longer there"), "{gone}");
+        assert!(preview_problem(None, now, Some(7)).is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_volume_serial_is_read_for_a_local_drive_only() {
+        let temp = std::env::temp_dir().display().to_string();
+        assert!(local_volume_serial(&temp).is_some(), "{temp}");
+        assert_eq!(local_volume_serial(r"\\nas\share\copy"), None);
+        assert_eq!(local_volume_serial("relative"), None);
+    }
+
+    fn mirror_profile(src: &Path, dst: &Path, advanced: types::AdvancedOptions) -> Profile {
+        Profile {
+            id: "p1".into(),
+            name: "Mirror".into(),
+            source: src.display().to_string(),
+            destination: dst.display().to_string(),
+            mode: types::CopyMode::Mirror,
+            credentials: None,
+            wake_on_lan: None,
+            advanced,
+            engine: Engine::Robocopy,
+            restic: Default::default(),
+        }
+    }
+
+    /// A preview confirmed too late deletes nothing: the destination may no
+    /// longer be what it showed.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_stale_preview_is_refused_and_nothing_is_deleted() {
+        let base = std::env::temp_dir().join(format!("nasmirror-test-{}", uuid::Uuid::new_v4()));
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(dst.join("only-here.txt"), "keep").unwrap();
+        let request = JobRequest {
+            profile: mirror_profile(&src, &dst, Default::default()),
+            password: None,
+            restic_password: None,
+            dry_run: false,
+            preview: Some(ScanTotals {
+                files_to_delete: 1,
+                bytes_to_delete: 4,
+                ..Default::default()
+            }),
+            preview_stamp: fresh_stamp().map(|s| PreviewStamp {
+                scanned_at_ms: s.scanned_at_ms - PREVIEW_MAX_AGE_MS - 60_000,
+                ..s
+            }),
+            planned: None,
+        };
+        let (result, _) = run_with_events(request, &base.join("logs")).await;
+        assert_eq!(result.outcome, Outcome::Failed);
+        let error = result.error.unwrap_or_default();
+        assert!(error.contains("nothing was copied or deleted"), "{error}");
+        assert!(dst.join("only-here.txt").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A folder link in the source is skipped, and the copy the destination
+    /// already has of it (from when links were followed) is kept.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn folder_links_are_skipped_and_their_old_copy_is_kept() {
+        let base = std::env::temp_dir().join(format!("nasmirror-test-{}", uuid::Uuid::new_v4()));
+        let (src, dst, elsewhere) = (base.join("src"), base.join("dst"), base.join("elsewhere"));
+        std::fs::create_dir_all(src.join("real")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir_all(dst.join("link")).unwrap();
+        std::fs::write(src.join("real").join("a.txt"), "a").unwrap();
+        std::fs::write(elsewhere.join("b.txt"), "b").unwrap();
+        std::fs::write(dst.join("link").join("old.txt"), "old").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(src.join("link"))
+            .arg(&elsewhere)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+
+        let request = JobRequest {
+            profile: mirror_profile(&src, &dst, Default::default()),
+            password: None,
+            restic_password: None,
+            dry_run: false,
+            preview: None,
+            preview_stamp: None,
+            planned: None,
+        };
+        let (result, _) = run_with_events(request, &base.join("logs")).await;
+        assert_eq!(result.outcome, Outcome::Success, "{:?}", result.error);
+        assert!(dst.join("real").join("a.txt").exists());
+        assert!(!dst.join("link").join("b.txt").exists(), "the link was followed");
+        assert!(dst.join("link").join("old.txt").exists(), "the old copy was deleted");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Runs `run_job` and keeps the events it sends.
@@ -1805,6 +2113,8 @@ mod tests {
             restic_password: None,
             dry_run: false,
             preview: Some(preview),
+            preview_stamp: fresh_stamp(),
+            planned: None,
         };
         let (result, events) = run_with_events(request, &base.join("logs")).await;
 

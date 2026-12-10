@@ -32,6 +32,9 @@
   --radius: 10px;
   --radius-sm: 6px;
   --transition: 0.15s ease;
+  /* Quick to start, long and soft to settle: for values that grow live. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --settle: 0.5s;
 }
 
 .app-shell {
@@ -358,6 +361,15 @@ input[type='radio'] {
   border-radius: var(--radius-sm);
   word-break: break-all;
 }
+/* Why the preview was worked out again (the previous one had expired). */
+.preview-panel__notice {
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: var(--radius);
+  padding: var(--sp-3);
+}
+
 .preview-panel__danger {
   color: var(--warning);
   background: rgba(251, 191, 36, 0.1);
@@ -473,6 +485,10 @@ input[type='radio'] {
 }
 .results-panel__error {
   color: var(--danger);
+}
+/* A run that finished with some items missing: a warning, not a failure. */
+.results-panel--warn .results-panel__error {
+  color: var(--warning);
 }
 .results-panel__hint {
   color: var(--muted);
@@ -635,6 +651,9 @@ input[type='radio'] {
 .history__meta-error {
   color: var(--danger);
   font-size: var(--fs-xs);
+}
+.history__meta-error--warn {
+  color: var(--warning);
 }
 .history__badge {
   font-size: var(--fs-xs);
@@ -849,9 +868,17 @@ input[type='radio'] {
   color: var(--warning);
 }
 
+.speed-chart__canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  /* Dragging a finger along the chart reads it instead of scrolling. */
+  touch-action: pan-y;
+}
 .speed-chart__legend {
   display: flex;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
   margin-top: var(--sp-1);
   color: var(--muted);
   font-size: var(--fs-xs);
@@ -859,9 +886,10 @@ input[type='radio'] {
 .speed-chart__key::before {
   content: '';
   display: inline-block;
-  width: 10px;
+  width: 12px;
   height: 2px;
   margin-right: var(--sp-1);
+  border-radius: 1px;
   vertical-align: middle;
 }
 .speed-chart__key--bytes::before {
@@ -869,6 +897,17 @@ input[type='radio'] {
 }
 .speed-chart__key--items::before {
   background: var(--success);
+}
+.speed-chart__key--average::before {
+  height: 0;
+  border-top: 1px dashed var(--accent);
+}
+/* Live values: fixed-width digits, so they change without jiggling. */
+.speed-chart__value {
+  margin-left: 2px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* What mirror mode would delete, and the warnings around it. */

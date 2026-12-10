@@ -2,20 +2,25 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, onJobEvent } from './api'
 import type {
+  Breakdown,
   DeletionGroup,
   HistoryEntry,
   JobEvent,
   JobPhase,
   JobResult,
   Outcome,
+  PreviewStamp,
   Profile,
   ScanTotals,
 } from './types'
+import { PREVIEW_MAX_AGE_MS } from './types'
 import { ProfileForm } from './components/ProfileForm'
 import { JobView } from './components/JobView'
 import { JobSteps, type JobStep, type ScanSnapshot, type StepEnd } from './components/JobSteps'
 import { ResultsPanel } from './components/ResultsPanel'
 import { HistoryPanel } from './components/HistoryPanel'
+import { ChangeBreakdown } from './components/ChangeBreakdown'
+import { hasFiles } from './breakdown'
 import { OUTCOME } from './outcomes'
 import { notifyFinished } from './notify'
 import { askToConfirm, showError } from './dialogs'
@@ -49,6 +54,12 @@ type View =
       deletionGroups: number
       /** Why the deletions need an explicit yes; `null` when routine. */
       confirmDeletions: string | null
+      /** What would be copied, by kind, folder and size. */
+      breakdown: Breakdown | null
+      /** When the scan was made, and of which drive: sent back with the confirmation. */
+      stamp: PreviewStamp | null
+      /** Why this preview was worked out again (the previous one had expired). */
+      notice: string | null
     }
   | { kind: 'job'; profile: Profile; jobId: string }
   | { kind: 'result'; result: JobResult; profile: Profile }
@@ -71,6 +82,10 @@ interface JobState {
   /** `currentFile` was deleted from the destination, not copied from the source. */
   currentDeleted: boolean
   samples: SpeedSample[]
+  /** What the scan found (so far) to copy, by kind, folder and size. */
+  planned: Breakdown | null
+  /** What the copy has copied, in the rows of `planned`. */
+  copied: Breakdown | null
 }
 
 function emptyJobState(): JobState {
@@ -88,6 +103,8 @@ function emptyJobState(): JobState {
     currentFile: '',
     currentDeleted: false,
     samples: [],
+    planned: null,
+    copied: null,
   }
 }
 
@@ -110,7 +127,13 @@ export default function App() {
   const [loadingProfiles, setLoadingProfiles] = useState(true)
   const [history, setHistory] = useState<HistoryEntry[]>([])
   const [cancelling, setCancelling] = useState(false)
-  const lastBytesRef = useRef<{ atMs: number; bytes: number; items: number } | null>(null)
+  const lastBytesRef = useRef<{
+    atMs: number
+    tMs: number
+    clockOffsetMs: number
+    bytes: number
+    items: number
+  } | null>(null)
   const activeJobIdRef = useRef<string | null>(null)
   // Cancel pressed before startJob returned the job's id.
   const cancelRequestedRef = useRef(false)
@@ -195,6 +218,7 @@ export default function App() {
               bytes_to_delete: event.bytes_to_delete,
             },
           },
+          planned: event.breakdown,
         }))
         break
       case 'scan_result':
@@ -203,6 +227,7 @@ export default function App() {
           bytesTotal: event.bytes_to_copy,
           filesTotal: event.files_to_copy,
           itemsToDelete: event.files_to_delete,
+          planned: event.breakdown,
         }))
         pendingScan.current = {
           scan: {
@@ -216,6 +241,8 @@ export default function App() {
           deletions: event.deletions,
           deletionGroups: event.deletion_groups,
           confirmDeletions: event.confirm_deletions,
+          breakdown: event.breakdown,
+          stamp: event.preview_stamp,
         }
         // The final numbers, folders to create included, for the step list.
         setJob((j) => ({
@@ -228,18 +255,27 @@ export default function App() {
         }))
         break
       case 'progress': {
-        const now = Date.now()
-        const last = lastBytesRef.current
         // Files copied and things deleted: work that moves few or no bytes
         // (small files, deletions) still shows on the chart.
         const items = event.files_done + event.items_deleted
+        // The previous sample from the same backend run: a clock that starts
+        // again starts afresh.
+        const last = lastBytesRef.current
+        const prev = last && event.at_ms >= last.atMs ? last : null
+        // Samples sit on the backend's clock, mapped onto Date.now() by the
+        // shortest delay an event has arrived with. Events can arrive
+        // bunched, and their arrival times squeezed two samples a few ms
+        // apart: a cliff in the chart, a spike in the speed.
+        const clockOffsetMs = Math.min(prev?.clockOffsetMs ?? Infinity, Date.now() - event.at_ms)
+        const tMs = Math.max((prev?.tMs ?? -Infinity) + 1, event.at_ms + clockOffsetMs)
         let bytesPerSec = 0
         let itemsPerSec = 0
-        if (last && now > last.atMs) {
-          bytesPerSec = Math.max(0, ((event.bytes_done - last.bytes) / (now - last.atMs)) * 1000)
-          itemsPerSec = Math.max(0, ((items - last.items) / (now - last.atMs)) * 1000)
+        if (prev && event.at_ms > prev.atMs) {
+          const dtMs = event.at_ms - prev.atMs
+          bytesPerSec = Math.max(0, ((event.bytes_done - prev.bytes) / dtMs) * 1000)
+          itemsPerSec = Math.max(0, ((items - prev.items) / dtMs) * 1000)
         }
-        lastBytesRef.current = { atMs: now, bytes: event.bytes_done, items }
+        lastBytesRef.current = { atMs: event.at_ms, tMs, clockOffsetMs, bytes: event.bytes_done, items }
         setJob((j) => {
           const bytesTotal = Math.max(j.bytesTotal, event.bytes_total)
           const filesTotal = Math.max(j.filesTotal, event.files_total)
@@ -251,8 +287,8 @@ export default function App() {
             event.items_deleted,
             j.itemsToDelete,
           )
-          const samples = [...j.samples, { tMs: now, bytesPerSec, itemsPerSec, progress }]
-          const cutoff = now - 65_000
+          const samples = [...j.samples, { tMs, bytesPerSec, itemsPerSec, progress }]
+          const cutoff = tMs - 65_000
           while (samples.length > 1 && samples[0].tMs < cutoff) samples.shift()
           return {
             ...j,
@@ -270,6 +306,9 @@ export default function App() {
         })
         break
       }
+      case 'copy_breakdown':
+        setJob((j) => ({ ...j, copied: event.breakdown }))
+        break
       case 'finished': {
         const now = Date.now()
         const ended = stepEndOf(event.result.outcome)
@@ -288,7 +327,11 @@ export default function App() {
     deletions: DeletionGroup[]
     deletionGroups: number
     confirmDeletions: string | null
+    breakdown: Breakdown | null
+    stamp: PreviewStamp | null
   } | null>(null)
+  /** Shown on the next preview: why it was worked out again. */
+  const previewNotice = useRef<string | null>(null)
   const pendingContext = useRef<{
     profile: Profile
     password: string
@@ -303,6 +346,8 @@ export default function App() {
     setCancelling(false)
     if (!ctx.forReal) {
       pendingContext.current = null
+      const notice = previewNotice.current
+      previewNotice.current = null
       if (result.outcome === 'cancelled') {
         activeJobIdRef.current = null
         setView({ kind: 'list' })
@@ -326,6 +371,8 @@ export default function App() {
         deletions: [],
         deletionGroups: 0,
         confirmDeletions: null,
+        breakdown: null,
+        stamp: null,
       }
       setView({
         kind: 'preview',
@@ -338,6 +385,9 @@ export default function App() {
         deletions: found.deletions,
         deletionGroups: found.deletionGroups,
         confirmDeletions: found.confirmDeletions,
+        breakdown: found.breakdown,
+        stamp: found.stamp,
+        notice,
       })
       return
     }
@@ -391,14 +441,29 @@ export default function App() {
   async function confirmAndRun(fromPreview?: { profile: Profile; password: string; resticPassword: string }) {
     let profile: Profile, password: string, resticPassword: string
     let preview: ScanTotals | null = null
+    let previewStamp: PreviewStamp | null = null
+    let planned: Breakdown | null = null
     if (fromPreview) {
       ;({ profile, password, resticPassword } = fromPreview)
     } else {
       if (view.kind !== 'preview') return
       ;({ profile, password, resticPassword } = view)
+      // The copy trusts the preview instead of scanning again: one left on
+      // screen too long may no longer be what mirror mode would delete, so
+      // work it out again (the engine would refuse it anyway).
+      if (!view.stamp || Date.now() - view.stamp.scanned_at_ms > PREVIEW_MAX_AGE_MS) {
+        previewNotice.current =
+          `This preview was more than ${PREVIEW_MAX_AGE_MS / 60_000} minutes old, so the job was ` +
+          'analysed again. Check what it will do now before copying.'
+        setBusy(false)
+        await startPreview(profile, password, resticPassword, true)
+        return
+      }
       preview = view.scan
+      previewStamp = view.stamp
+      planned = view.breakdown
     }
-    setJob(emptyJobState())
+    setJob({ ...emptyJobState(), planned })
     lastBytesRef.current = null
     setBusy(true)
     setCancelling(false)
@@ -412,6 +477,8 @@ export default function App() {
         restic_password: resticPassword || null,
         dry_run: false,
         preview,
+        preview_stamp: previewStamp,
+        planned,
       })
       // A job that fails at once (a missing source, say) can deliver
       // `finished` before startJob returns: its result is already on screen
@@ -521,6 +588,9 @@ export default function App() {
             <h2>{view.profile.name}</h2>
             <Route source={view.profile.source} destination={view.profile.destination} />
             <JobSteps steps={job.steps} scan={job.scan} source={view.profile.source} />
+            {hasFiles(job.planned) && (
+              <ChangeBreakdown planned={job.planned} live={job.phase === 'scanning'} title="Found to copy so far" />
+            )}
             {job.phase === 'scanning' && (
               <p className="field-hint">
                 Nothing is copied or deleted yet. Robocopy is comparing every file in the source
@@ -547,6 +617,8 @@ export default function App() {
             deletions={view.deletions}
             deletionGroups={view.deletionGroups}
             confirmDeletions={view.confirmDeletions}
+            breakdown={view.breakdown}
+            notice={view.notice}
             steps={job.steps}
             scanSnapshot={job.scan}
             onCancel={() => { setBusy(false); setView({ kind: 'list' }) }}
@@ -568,6 +640,8 @@ export default function App() {
             currentFile={job.currentFile}
             currentDeleted={job.currentDeleted}
             samples={job.samples}
+            planned={job.planned}
+            copied={job.copied}
             steps={job.steps}
             source={view.profile.source}
             stopping={cancelling}
@@ -580,6 +654,8 @@ export default function App() {
             result={view.result}
             profile={view.profile}
             steps={job.steps}
+            planned={job.planned}
+            copied={job.copied}
             onClose={() => setView({ kind: 'list' })}
             onOpenLogDir={() => api.openLogDir()}
           />
@@ -794,6 +870,8 @@ function PreviewPanel({
   deletions,
   deletionGroups,
   confirmDeletions,
+  breakdown,
+  notice,
   steps,
   scanSnapshot,
   onCancel,
@@ -811,6 +889,10 @@ function PreviewPanel({
   deletionGroups: number
   /** Why the deletions need the box ticked before copying; `null` when routine. */
   confirmDeletions: string | null
+  /** What would be copied, by kind, folder and size. */
+  breakdown: Breakdown | null
+  /** Why this preview was worked out again, if it was. */
+  notice: string | null
   /** How the preview was worked out, for its details. */
   steps: JobStep[]
   scanSnapshot: ScanSnapshot | null
@@ -835,6 +917,11 @@ function PreviewPanel({
   return (
     <div className="preview-panel">
       <h2>Before copying</h2>
+      {notice && (
+        <p className="preview-panel__notice" role="status">
+          {notice}
+        </p>
+      )}
       <p>
         <strong>{plural(scan.files_to_copy, 'file')}</strong> will be copied (
         {formatBytes(scan.bytes_to_copy)})
@@ -847,6 +934,7 @@ function PreviewPanel({
         :
       </p>
       <Route source={source} destination={destination} />
+      {hasFiles(breakdown) && <ChangeBreakdown planned={breakdown} title="What will be copied" />}
       {intended && (
         <div className="preview-panel__stop">
           <p>

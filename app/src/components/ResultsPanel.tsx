@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { api } from '../api'
-import type { JobResult, Profile } from '../types'
+import type { Breakdown, JobResult, Profile } from '../types'
 import { formatBytes, formatCount, formatDuration } from '../format'
 import { OUTCOME } from '../outcomes'
 import { JobSteps, type JobStep } from './JobSteps'
+import { ChangeBreakdown } from './ChangeBreakdown'
+import { hasFiles } from '../breakdown'
 
 interface Props {
   result: JobResult
@@ -11,6 +13,9 @@ interface Props {
   profile: Profile
   /** What the run did, step by step, for its details. */
   steps: JobStep[]
+  /** What the scan found to copy, and what the copy copied in its rows. */
+  planned: Breakdown | null
+  copied: Breakdown | null
   onClose: () => void
   onOpenLogDir: () => void
 }
@@ -33,7 +38,7 @@ function explainRobocopyExit(code: number, mirror: boolean): string {
   return bits.join(', ')
 }
 
-export function ResultsPanel({ result, profile, steps, onClose, onOpenLogDir }: Props) {
+export function ResultsPanel({ result, profile, steps, planned, copied, onClose, onOpenLogDir }: Props) {
   const info = OUTCOME[result.outcome]
   const mirror = profile.mode === 'mirror'
   const [log, setLog] = useState<string | null>(null)
@@ -64,6 +69,16 @@ export function ResultsPanel({ result, profile, steps, onClose, onOpenLogDir }: 
           Robocopy found a name that is a file in the source and a folder in the destination, or
           the reverse. It cannot copy one over the other, so those files are not in the copy.
           Rename or remove one of the two and run the job again.
+        </p>
+      )}
+      {result.outcome === 'completed_with_errors' && (
+        <p className="results-panel__hint">
+          {result.summary?.engine === 'restic'
+            ? 'The new version was saved without the files that could not be read.'
+            : 'Everything else was copied.'}{' '}
+          What is named below could not be read or written: open in another program, no
+          permission, or a link Windows cannot open. Close or fix it, or exclude it in the
+          job&apos;s advanced options, and run the job again.
         </p>
       )}
       {result.error && <p className="results-panel__error">{result.error}</p>}
@@ -141,6 +156,9 @@ export function ResultsPanel({ result, profile, steps, onClose, onOpenLogDir }: 
             </tr>
           </tbody>
         </table>
+      )}
+      {hasFiles(planned) && result.summary?.engine === 'robocopy' && (
+        <ChangeBreakdown planned={planned} copied={copied} title={stopped ? 'Copied before stopping' : 'What was copied'} />
       )}
       {steps.length > 0 && (
         <details className="details results-panel__details">

@@ -382,6 +382,17 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
                 />
                 Avoid recopying on network drives (recommended for NAS)
               </label>
+              <label
+                className="field--checkbox"
+                title="Off: folders that are links (junctions, symbolic links) are skipped. Followed, they can loop forever in user folders, or fail on links Windows cannot open, such as those made under WSL. A copy the destination already has of a skipped link is kept."
+              >
+                <input
+                  type="checkbox"
+                  checked={profile.advanced.follow_links}
+                  onChange={(e) => setAdv('follow_links', e.target.checked)}
+                />
+                Copy what folder links point to (junctions, symbolic links)
+              </label>
               <label>
                 Exclude folders
                 <input

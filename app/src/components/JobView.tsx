@@ -1,9 +1,11 @@
 import { memo } from 'react'
 import { useNow } from '../useNow'
-import type { JobPhase } from '../types'
+import type { Breakdown, JobPhase } from '../types'
 import { PHASE_LABEL } from '../phases'
 import { SpeedChart, type SpeedSample } from './SpeedChart'
 import { JobSteps, type JobStep } from './JobSteps'
+import { ChangeBreakdown } from './ChangeBreakdown'
+import { hasFiles } from '../breakdown'
 import {
   copyProgress,
   formatBytes,
@@ -29,6 +31,10 @@ interface Props {
   /** `currentFile` was deleted from the destination, not copied from the source. */
   currentDeleted: boolean
   samples: SpeedSample[]
+  /** What the scan found to copy, by kind, folder and size. */
+  planned: Breakdown | null
+  /** What the copy has copied, in the rows of `planned`. */
+  copied: Breakdown | null
   /** What the job has done so far (connecting, copying...), with details. */
   steps: JobStep[]
   /** The job's source, to show the latest file from there on. */
@@ -62,6 +68,8 @@ export const JobView = memo(function JobView({
   currentFile,
   currentDeleted,
   samples,
+  planned,
+  copied,
   steps,
   source,
   stopping,
@@ -134,6 +142,16 @@ export const JobView = memo(function JobView({
       </div>
 
       <SpeedChart samples={samples} />
+
+      {hasFiles(planned) && (
+        <ChangeBreakdown
+          planned={planned}
+          copied={copied}
+          live={phase === 'copying'}
+          currentFile={currentDeleted ? undefined : currentFile}
+          title="Being copied"
+        />
+      )}
 
       <JobSteps steps={steps} scan={null} source={source} />
 
