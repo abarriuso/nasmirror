@@ -6,6 +6,7 @@ import { OUTCOME } from '../outcomes'
 import { JobSteps, type JobStep } from './JobSteps'
 import { ChangeBreakdown } from './ChangeBreakdown'
 import { hasFiles } from '../breakdown'
+import { useAdvanced } from '../mode'
 
 interface Props {
   result: JobResult
@@ -40,6 +41,7 @@ function explainRobocopyExit(code: number, mirror: boolean): string {
 
 export function ResultsPanel({ result, profile, steps, planned, copied, onClose, onOpenLogDir }: Props) {
   const info = OUTCOME[result.outcome]
+  const advanced = useAdvanced()
   const mirror = profile.mode === 'mirror'
   const [log, setLog] = useState<string | null>(null)
   const toggleLog = async () => {
@@ -115,7 +117,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
               <td>Duration</td>
               <td>{formatDuration(result.elapsed_secs)}</td>
             </tr>
-            {!stopped && (
+            {!stopped && advanced && (
               <tr>
                 <td>Result</td>
                 <td>
@@ -160,7 +162,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
       {hasFiles(planned) && result.summary?.engine === 'robocopy' && (
         <ChangeBreakdown planned={planned} copied={copied} title={stopped ? 'Copied before stopping' : 'What was copied'} />
       )}
-      {steps.length > 0 && (
+      {advanced && steps.length > 0 && (
         <details className="details results-panel__details">
           <summary>Steps and commands</summary>
           <JobSteps steps={steps} scan={null} source={profile.source} />
@@ -172,14 +174,16 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
         </pre>
       )}
       <div className="results-panel__actions">
-        {result.has_log && (
+        {advanced && result.has_log && (
           <button type="button" aria-expanded={log !== null} onClick={toggleLog}>
             {log === null ? 'View log' : 'Hide log'}
           </button>
         )}
-        <button type="button" onClick={onOpenLogDir}>
-          Open logs folder
-        </button>
+        {advanced && (
+          <button type="button" onClick={onOpenLogDir}>
+            Open logs folder
+          </button>
+        )}
         <button type="button" className="primary" onClick={onClose}>
           Close
         </button>

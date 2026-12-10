@@ -1,5 +1,6 @@
 import type { JobPhase, ScanTotals } from '../types'
 import { useNow } from '../useNow'
+import { useAdvanced } from '../mode'
 import { PHASE_DONE_LABEL, PHASE_LABEL } from '../phases'
 import { formatBytes, formatElapsed, plural, relativePath } from '../format'
 
@@ -41,6 +42,7 @@ interface Props {
 export function JobSteps({ steps, scan, source }: Props) {
   const running = steps.some((s) => s.endedMs === null)
   const now = useNow(running)
+  const advanced = useAdvanced()
   if (steps.length === 0) return null
   return (
     <ol className="job-steps" aria-label="What the job is doing">
@@ -62,7 +64,7 @@ export function JobSteps({ steps, scan, source }: Props) {
               {step.phase === 'scanning' && scan && (
                 <ScanStats scan={scan} source={source} active={active} />
               )}
-              {step.detail && (
+              {advanced && step.detail && (
                 <code className="job-step__detail" title={step.detail}>
                   {step.detail}
                 </code>

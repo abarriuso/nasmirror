@@ -5,6 +5,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- A new look. The copy is shown as a metal ring drawn in 3D: its height
+  around the circle is the speed over the last minute, and a line of light
+  inside is how much is copied. Drag it to turn it; double-click to put it
+  back. Beside it, the percentage, what is copied out of the total, the
+  time left and the speed, in large type. Without WebGL the 2D speed chart
+  takes its place.
+- Easy and Advanced modes, at the top right and remembered. Easy shows
+  what a job does in plain words. Advanced adds the steps and commands,
+  files per second, the breakdown by folder and size, exit codes, logs and
+  the job's advanced options.
 - What a job copies, broken down live by type of file (photos, video,
   documents, code…, with their extensions), by folder (a treemap you can
   open folder by folder) and by size. It fills in while the scan compares,
@@ -33,6 +43,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An advanced option to copy what folder links point to (see below).
 
 ### Changed
+- Every screen restyled: near-black with one orange, the Geist typeface
+  (shipped with the app, nothing loaded from the web), and lists on fine
+  rules instead of rounded cards. Screens fade in, and each file type has
+  its own warmer colour.
+- **The installer asks who gets NASMirror**: anyone who uses the computer
+  (in `Program Files`, with a shortcut for every account) or only you (in your
+  user folder, as before). An administrator account gets a Windows prompt; any
+  account can still install it for itself. The installer is in English and
+  Spanish, following Windows. The
+  README now explains installing as download and double-click, with the
+  PowerShell one-liner kept for terminal users.
+- The README explains, for anyone, that NASMirror is a window on tools made by
+  others (robocopy, SMB, Wake-on-LAN, Task Scheduler and restic), what each one
+  does, and who makes it, with credits.
 - **Folder links are skipped** (robocopy `/XJD`): junctions and directory
   symbolic links are no longer followed. Followed, they looped in user
   profiles ("Application Data" inside itself) and failed the run on links

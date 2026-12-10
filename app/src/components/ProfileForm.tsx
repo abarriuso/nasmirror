@@ -3,6 +3,7 @@ import type { CopyMode, Engine, Profile } from '../types'
 import { emptyRestic, newProfile } from '../types'
 import { formatList, isFullPath, isRootPath, isValidMac, parseList } from '../format'
 import { open } from '@tauri-apps/plugin-dialog'
+import { useMode } from '../mode'
 
 interface Props {
   initial?: Profile
@@ -50,7 +51,9 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
   const [profile, setProfile] = useState<Profile>(initial ?? newProfile())
   const [needsCreds, setNeedsCreds] = useState(!!initial?.credentials)
   const [needsWol, setNeedsWol] = useState(!!initial?.wake_on_lan)
+  const { mode, setMode } = useMode()
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const advancedOpen = mode === 'advanced' && showAdvanced
   // The exclusion fields keep the text as typed: rebuilding it from the
   // parsed list on every keystroke would swallow the space between entries.
   const [excludeDirsText, setExcludeDirsText] = useState(() =>
@@ -113,7 +116,8 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
 
   return (
     <div className="profile-form">
-      <h2>{initial ? 'Edit job' : 'New backup job'}</h2>
+      <p className="eyebrow">{initial ? 'Edit job' : 'New job'}</p>
+      <h1 className="headline">{profile.name.trim() || (initial ? initial.name : 'Untitled job')}</h1>
 
       <label className="field">
         <span>Job name</span>
@@ -323,19 +327,25 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
       <button
         type="button"
         className="link-btn"
-        aria-expanded={showAdvanced}
+        aria-expanded={advancedOpen}
         aria-controls="advanced-options"
-        onClick={() => setShowAdvanced((v) => !v)}
+        onClick={() => {
+          // From easy mode, the options are a step into advanced.
+          if (mode !== 'advanced') {
+            setMode('advanced')
+            setShowAdvanced(true)
+          } else setShowAdvanced((v) => !v)
+        }}
       >
         <span className="caret" aria-hidden="true">
           ▸
         </span>{' '}
-        Advanced options
+        {mode === 'advanced' ? 'Advanced options' : 'Advanced options (switches to Advanced mode)'}
       </button>
       {/* Always kept in the DOM so the expansion can be animated; `inert`
           removes it from the tab order and from screen readers while
           collapsed. */}
-      <div className="collapse" id="advanced-options" data-open={showAdvanced} inert={!showAdvanced}>
+      <div className="collapse" id="advanced-options" data-open={advancedOpen} inert={!advancedOpen}>
         <div className="collapse__clip">
           <div className="advanced-grid">
               <label>

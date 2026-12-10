@@ -6,8 +6,9 @@
 
 <p align="center">
   <strong>Keep a copy of your folders on a NAS or an external drive, in one click.</strong><br>
-  See what will change before anything happens, copy only what changed, and get
-  it done faster than dragging the folder in File Explorer.
+  A simple window for tools that already come with Windows: see what will change
+  before anything happens, copy only what changed, and get it done faster than
+  dragging the folder in File Explorer.
 </p>
 
 <p align="center">
@@ -39,21 +40,44 @@ task: keeping a copy of a folder (photos, documents, projects) on a NAS
 (Synology, QNAP, TrueNAS, Unraid or any Windows network share) or on an
 external drive.
 
+### NASMirror is a window, not a new copy program
+
+NASMirror does not copy, wake or connect anything by itself. **All the real
+work is done by tools that already exist, made by other people**, most of
+them built into Windows. None of them was written by NASMirror's author.
+
+What NASMirror adds is a simple window that puts those tools together, so you
+don't need to learn their commands, plus a few safety checks around them.
+
+Think of it as a remote control: the TV does the work, and the remote just
+puts the buttons you need in one place.
+
+These are the tools it uses, and what each one does:
+
+| What you need | Tool that does it | Who makes it | What NASMirror does with it |
+|---|---|---|---|
+| **Copy the files** | **Robocopy** ("Robust File Copy"), a command-line copy program | Microsoft. It comes with Windows, so there is nothing to install | Writes the robocopy command for you. Runs it once to see what would change and shows you, then runs it again to copy. Turns its text output into progress, speed and a history |
+| **Wake up a NAS that is asleep** | **Wake-on-LAN**, a network standard: a special message, the *magic packet*, that tells a device to switch on | Nobody owns it. It has been around since the 1990s, and your NAS must support it and have it turned on | Sends the magic packet to the NAS and waits until it answers |
+| **Open the shared folder on the NAS** (`\\nas\photos`) | **SMB**, the system Windows uses for network folders | Built into Windows. NAS devices speak it too | Signs in to the shared folder with the user and password you type, through Windows itself (the same as `net use`). The password is never saved |
+| **Run a job on its own**, say every night | **Task Scheduler**, the scheduler built into Windows | Microsoft | Has a mode that runs a saved job with no window (`nasmirror.exe --job "Photos to the NAS"`), which Task Scheduler can start. NASMirror does not create the scheduled task for you yet: you set it up in Task Scheduler ([how](#unattended-mode)) |
+| **Backups with old versions** (optional) | **[restic](https://restic.net/)**, a backup program that encrypts your files and keeps every past version | The restic open-source project | Runs restic for you and shows its progress. You install restic separately |
+
+Everything in this table works without NASMirror too, if you are comfortable
+typing commands. NASMirror is for people who would rather press a button and
+see, before anything happens, what is going to change.
+
+### What a job looks like
+
 You set up a job once, say *Photos to the NAS*. From then on, every time you
 press **Start**, NASMirror:
 
-1. wakes the NAS if it is asleep, and connects to the share;
-2. compares the folder with the copy and shows what will be copied and, in
-   mirror mode, deleted, **before touching anything**;
-3. copies only new and changed files, several at a time, with live progress,
-   speed and time left;
+1. wakes the NAS if it is asleep (Wake-on-LAN), and connects to the shared
+   folder (SMB);
+2. asks robocopy to compare the folder with the copy, and shows what will be
+   copied and, in mirror mode, deleted, **before touching anything**;
+3. asks robocopy to copy only new and changed files, several at a time, and
+   shows live progress, speed and time left;
 4. tells you how it went, and keeps the log of every run.
-
-The copying is done by **robocopy**, the copy tool built into Windows that IT
-departments have relied on for decades; NASMirror gives it a window, safety
-checks and a history instead of a command line. For backups you can go back in
-time with, a job can use **[restic](https://restic.net/)** instead: encrypted,
-deduplicated, versioned snapshots.
 
 It is for anyone who copies the same folders to a NAS or a drive every so
 often and has watched File Explorer crawl through thousands of small files,
@@ -154,20 +178,48 @@ The screenshots use made-up jobs and paths.
 
 ## Install
 
-From PowerShell (no admin needed; installs for the current user and adds
-`nasmirror.exe` to your PATH):
+Like any other Windows program:
 
-```powershell
-irm https://raw.githubusercontent.com/abarriuso/nasmirror/main/install.ps1 | iex
-```
+1. Open the [latest release](https://github.com/abarriuso/nasmirror/releases/latest)
+   and, under **Assets**, download **`NASMirror_…_x64-setup.exe`**.
+2. Open the file you downloaded. The installer is not code-signed yet, so
+   Windows may say *Windows protected your PC*: choose **More info → Run
+   anyway**.
+3. If your Windows account is an administrator, Windows asks whether to let
+   the installer make changes to your device: choose **Yes**.
+4. Choose who gets NASMirror:
+   - **Anyone who uses this computer**: installed in `Program Files`, with a
+     shortcut for every account on the PC. Only an administrator account can
+     choose this;
+   - **Only for me**: installed in your own user folder, for your account only.
+     Any account can choose this, administrator or not.
+5. Press **Install**, then **Finish**. NASMirror is in the Start menu, and on
+   the desktop if you leave *Create desktop shortcut* ticked.
 
-Or download the installer (`.msi` or `-setup.exe`) from the
-[Releases](https://github.com/abarriuso/nasmirror/releases) page. The
-installers are not code-signed yet, so when you open one downloaded with a
-browser, Windows SmartScreen may say *Windows protected your PC*: choose
-**More info → Run anyway**.
+The installer speaks English and Spanish, following the language of Windows.
 
-To uninstall: **Settings → Apps → Installed apps → NASMirror**.
+To update, download and open the setup of the new version: it replaces the
+old one and keeps your jobs and history. To uninstall: **Settings → Apps →
+Installed apps → NASMirror → Uninstall**. Your jobs and logs stay in
+`%APPDATA%\NASMirror`, in case you install it again; delete that folder to
+remove them too.
+
+> [!NOTE]
+> Versions up to 0.9.0 always installed **only for you**. If you had one and
+> now choose **anyone who uses this computer**, uninstall the old version
+> first, or the PC ends up with two copies.
+
+**Other ways to install**
+
+- **`.msi`** (in the same release): for IT departments deploying it to many
+  PCs. It always installs for everyone.
+- **PowerShell**, for people at home in a terminal. It downloads the latest
+  setup, installs it and adds `nasmirror.exe` to your PATH, for the
+  [unattended mode](#unattended-mode):
+
+  ```powershell
+  irm https://raw.githubusercontent.com/abarriuso/nasmirror/main/install.ps1 | iex
+  ```
 
 ### Requirements
 
@@ -210,7 +262,9 @@ $trigger = New-ScheduledTaskTrigger -Daily -At 2am
 Register-ScheduledTask -TaskName 'NASMirror - Photos to the NAS' -Action $action -Trigger $trigger
 ```
 
-If you installed the `.msi`, the program is in `$env:ProgramFiles\NASMirror`.
+That path is for an install **only for me**. If you installed it for anyone
+who uses the computer, or with the `.msi`, the program is in
+`$env:ProgramFiles\NASMirror`.
 
 Task Scheduler waits for the job and shows its exit code as the task's
 **Last Run Result**. A terminal does not: the installed build is a windowed
@@ -381,6 +435,22 @@ npm run tauri build   # MSI + NSIS installers in src-tauri/target/release/bundle
 - Export and import of jobs.
 - Auto-update from GitHub Releases.
 
+## Credits
+
+NASMirror only puts a window on other people's work:
+
+- **Robocopy**, **SMB** and **Task Scheduler** are part of Microsoft Windows.
+- **Wake-on-LAN** is an open network standard.
+- **[restic](https://restic.net/)** is made by the restic project and its
+  contributors (BSD 2-Clause licence).
+- The window is built with **[Tauri](https://tauri.app/)**,
+  **[React](https://react.dev/)** and **[Rust](https://www.rust-lang.org/)**.
+
+NASMirror is an independent project. It is not made, endorsed or supported
+by Microsoft or by the restic project. Windows and Robocopy are Microsoft
+trademarks.
+
 ## Licence
 
-Released under the MIT licence. See the `LICENSE` file.
+NASMirror's own code is released under the MIT licence. See the `LICENSE`
+file. The tools it uses keep their own licences.

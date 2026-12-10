@@ -35,6 +35,9 @@ export interface SpeedSample {
   itemsPerSec: number
   /** How far the copy had got, from 0 to 1 (see `copyProgress`). */
   progress: number
+  /** The file robocopy named last, and whether it was deleted rather than copied. */
+  file?: string
+  deleted?: boolean
 }
 
 /** Where the renderer writes the current values, beside the legend keys. */

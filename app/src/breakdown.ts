@@ -1,16 +1,20 @@
 import type { Breakdown, FileKind, FolderNode, Tally } from './types'
 
-/** How each kind of file reads, and its colour on the dark panels. */
-export const KIND: Record<FileKind, { label: string; color: string }> = {
-  image: { label: 'Photos & images', color: '#38bdf8' },
-  video: { label: 'Video', color: '#a78bfa' },
-  audio: { label: 'Audio', color: '#f472b6' },
-  document: { label: 'Documents', color: '#fbbf24' },
-  code: { label: 'Code & config', color: '#34d399' },
-  archive: { label: 'Archives', color: '#fb923c' },
-  disk_image: { label: 'Disk images & VMs', color: '#2dd4bf' },
-  program: { label: 'Programs', color: '#f87171' },
-  other: { label: 'Other', color: '#64748b' },
+/**
+ * How each kind of file reads (in full, and short for a one-line summary),
+ * and its colour: warm and muted to sit with the orange of the app, each
+ * still told apart from its neighbours on the near-black background.
+ */
+export const KIND: Record<FileKind, { label: string; short: string; color: string }> = {
+  image: { label: 'Photos & images', short: 'Photos', color: '#ff6a2b' },
+  video: { label: 'Video', short: 'Video', color: '#e3b448' },
+  audio: { label: 'Audio', short: 'Audio', color: '#d77a9b' },
+  document: { label: 'Documents', short: 'Documents', color: '#ece9e1' },
+  code: { label: 'Code & config', short: 'Code', color: '#86b9a3' },
+  archive: { label: 'Archives', short: 'Archives', color: '#b48a68' },
+  disk_image: { label: 'Disk images & VMs', short: 'Disk images', color: '#7d9fc4' },
+  program: { label: 'Programs', short: 'Programs', color: '#e2574c' },
+  other: { label: 'Other', short: 'Other', color: '#6f6c65' },
 }
 
 export const NO_TALLY: Tally = { files: 0, bytes: 0 }

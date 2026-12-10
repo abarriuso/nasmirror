@@ -1,0 +1,453 @@
+/**
+ * A pretend backend for `npm run dev` in a plain browser, where there is no
+ * Tauri: made-up jobs, history and a copy that runs on timers, so every
+ * screen can be seen and designed without touching real files. Loaded only
+ * in development and outside Tauri (see main.tsx); never in a build.
+ */
+import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
+import { emit } from '@tauri-apps/api/event'
+import type {
+  Breakdown,
+  FolderNode,
+  HistoryEntry,
+  JobEvent,
+  JobRequest,
+  JobResult,
+  Outcome,
+  Profile,
+} from '../types'
+import { emptyAdvanced, emptyRestic } from '../types'
+
+const CHANNEL = 'nasmirror://job'
+const GB = 1024 ** 3
+const MB = 1024 ** 2
+
+function profile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'source' | 'destination'>): Profile {
+  return {
+    mode: 'mirror',
+    credentials: null,
+    wake_on_lan: null,
+    advanced: emptyAdvanced(),
+    engine: 'robocopy',
+    restic: emptyRestic(),
+    ...p,
+  }
+}
+
+let profiles: Profile[] = [
+  profile({
+    id: 'photos',
+    name: 'Photos to the NAS',
+    source: 'D:\\Photos',
+    destination: '\\\\nas\\backup\\Photos',
+    credentials: { user: 'adrian', password: '' },
+    wake_on_lan: { mac: 'AA:BB:CC:DD:EE:01', host: 'nas', timeout_secs: 120 },
+  }),
+  profile({
+    id: 'docs',
+    name: 'Documents to the USB drive',
+    source: 'C:\\Users\\Public\\Documents',
+    destination: 'E:\\Backup\\Documents',
+    mode: 'accumulate',
+  }),
+  profile({
+    id: 'projects',
+    name: 'Projects, with history',
+    source: 'D:\\Projects',
+    destination: '\\\\nas\\backup\\restic-projects',
+    engine: 'restic',
+  }),
+  profile({
+    id: 'music',
+    name: 'Music to the NAS',
+    source: 'D:\\Music',
+    destination: '\\\\nas\\media\\Music',
+  }),
+]
+
+// ── History: a few weeks of runs, newest first ─────────────────────
+
+/** As the backend writes it: local time, `2026-12-10 14:03:11`. */
+function stamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+function seeded(seed: number) {
+  let s = seed
+  return () => (s = (s * 16807) % 2147483647) / 2147483647
+}
+
+let history: HistoryEntry[] = (() => {
+  const rnd = seeded(42)
+  const out: HistoryEntry[] = []
+  const now = Date.now()
+  const plan: [Profile, number, number][] = [
+    [profiles[0], 1, 2.1 * GB],
+    [profiles[1], 2, 46 * MB],
+    [profiles[2], 1, 1.2 * GB],
+    [profiles[3], 7, 0.4 * GB],
+  ]
+  for (const [p, everyDays, typical] of plan) {
+    for (let day = 0; day < 34; day += everyDays) {
+      const r = rnd()
+      const outcome: Outcome =
+        r < 0.06 ? 'failed' : r < 0.12 ? 'completed_with_errors' : r < 0.3 ? 'no_changes' : 'success'
+      const bytes = outcome === 'no_changes' || outcome === 'failed' ? 0 : typical * (0.2 + rnd() * 1.6)
+      const finished = new Date(now - day * 86_400_000 - (2 + rnd() * 6) * 3_600_000)
+      out.push({
+        id: `${p.id}-${day}`,
+        finished_at: stamp(finished),
+        profile_id: p.id,
+        profile_name: p.name,
+        source: p.source,
+        destination: p.destination,
+        engine: p.engine,
+        outcome,
+        error:
+          outcome === 'failed'
+            ? 'Could not connect to \\\\nas\\backup: the network path was not found.'
+            : outcome === 'completed_with_errors'
+              ? '2 files could not be copied: open in another program.'
+              : null,
+        elapsed_secs: Math.round(bytes / (95 * MB)) + 4,
+        files_copied: Math.round(bytes / (1.4 * MB)),
+        bytes_copied: Math.round(bytes),
+        has_log: true,
+      })
+    }
+  }
+  return out.sort((a, b) => b.finished_at.localeCompare(a.finished_at))
+})()
+
+// ── What the pretend scan finds ────────────────────────────────────
+
+const PLAN = {
+  kinds: [
+    { kind: 'image', files: 3960, bytes: 4.9 * GB },
+    { kind: 'video', files: 64, bytes: 1.2 * GB },
+    { kind: 'document', files: 180, bytes: 62 * MB },
+    { kind: 'other', files: 114, bytes: 41 * MB },
+  ],
+  extensions: [
+    { ext: 'jpg', kind: 'image', files: 3100, bytes: 3.6 * GB },
+    { ext: 'heic', kind: 'image', files: 520, bytes: 0.9 * GB },
+    { ext: 'png', kind: 'image', files: 340, bytes: 0.4 * GB },
+    { ext: 'mp4', kind: 'video', files: 50, bytes: 1.0 * GB },
+    { ext: 'mov', kind: 'video', files: 14, bytes: 0.2 * GB },
+    { ext: 'pdf', kind: 'document', files: 120, bytes: 52 * MB },
+    { ext: 'docx', kind: 'document', files: 60, bytes: 10 * MB },
+    { ext: 'db', kind: 'other', files: 114, bytes: 41 * MB },
+  ],
+  sizes: [
+    { files: 620, bytes: 18 * MB },
+    { files: 410, bytes: 210 * MB },
+    { files: 3180, bytes: 4.6 * GB },
+    { files: 104, bytes: 1.1 * GB },
+    { files: 4, bytes: 0.3 * GB },
+    { files: 0, bytes: 0 },
+  ],
+} as const
+
+function folders(f: number): FolderNode {
+  const year = (name: string, share: number): FolderNode => {
+    // Months of uneven size that still add up to the plan's totals.
+    const fileWeights = [0.6, 0.9, 1.2, 0.6, 0.9, 1.2, 0.6, 0.9]
+    const byteWeights = [0.5, 0.75, 1, 1.25, 0.5, 0.75, 1, 1.25]
+    const sum = (ws: number[]) => ws.reduce((a, w) => a + w, 0)
+    const months = ['01', '03', '05', '06', '08', '09', '11', '12'].map((m, i) => ({
+      name: `${name}-${m}`,
+      files: Math.round(4318 * share * f * (fileWeights[i] / sum(fileWeights))),
+      bytes: Math.round(6.2 * GB * share * f * (byteWeights[i] / sum(byteWeights))),
+      children: [],
+    }))
+    return {
+      name,
+      files: months.reduce((a, m) => a + m.files, 0),
+      bytes: months.reduce((a, m) => a + m.bytes, 0),
+      children: months,
+    }
+  }
+  const children = [year('2025', 0.5), year('2024', 0.3), year('2023', 0.2)]
+  return {
+    name: 'Photos',
+    files: children.reduce((a, c) => a + c.files, 0),
+    bytes: children.reduce((a, c) => a + c.bytes, 0),
+    children,
+  }
+}
+
+/** The plan scaled by `f`; `skew` makes kinds fill at different rates. */
+function breakdown(f: number, skew = false): Breakdown {
+  const by = (i: number) => (skew ? Math.min(1, f * [1.05, 0.7, 1.3, 1.4][i % 4]) : f)
+  return {
+    kinds: PLAN.kinds.map((k, i) => ({
+      kind: k.kind,
+      files: Math.round(k.files * by(i)),
+      bytes: Math.round(k.bytes * by(i)),
+    })),
+    extensions: PLAN.extensions.map((e) => ({
+      ext: e.ext,
+      kind: e.kind,
+      files: Math.round(e.files * f),
+      bytes: Math.round(e.bytes * f),
+    })),
+    sizes: PLAN.sizes.map((s) => ({ files: Math.round(s.files * f), bytes: Math.round(s.bytes * f) })),
+    size_bounds: [64 << 10, 1 << 20, 16 << 20, 256 << 20, 4 * GB],
+    folders: folders(f),
+  }
+}
+
+const TOTAL_FILES = PLAN.kinds.reduce((a, k) => a + k.files, 0)
+const TOTAL_BYTES = PLAN.kinds.reduce((a, k) => a + k.bytes, 0)
+const FILES_TO_DELETE = 212
+const BYTES_TO_DELETE = 803 * MB
+
+// ── The pretend job ────────────────────────────────────────────────
+
+let timers: number[] = []
+let jobCounter = 0
+let running: { id: string; profile: Profile; dryRun: boolean; startedMs: number } | null = null
+
+function send(event: JobEvent) {
+  void emit(CHANNEL, event)
+}
+
+function later(ms: number, fn: () => void) {
+  timers.push(window.setTimeout(fn, ms))
+}
+
+function finish(id: string, result: Omit<JobResult, 'log_path' | 'has_log'>) {
+  timers.forEach(clearTimeout)
+  timers = []
+  const job = running
+  running = null
+  send({ type: 'finished', job_id: id, result: { ...result, log_path: 'C:\\logs\\demo.log', has_log: true } })
+  if (job && !job.dryRun && result.outcome !== 'cancelled') {
+    history = [
+      {
+        id: `run-${id}`,
+        finished_at: stamp(new Date()),
+        profile_id: job.profile.id,
+        profile_name: job.profile.name,
+        source: job.profile.source,
+        destination: job.profile.destination,
+        engine: job.profile.engine,
+        outcome: result.outcome,
+        error: result.error,
+        elapsed_secs: result.elapsed_secs,
+        files_copied: result.summary?.engine === 'robocopy' ? result.summary.files_copied : 0,
+        bytes_copied: result.summary?.engine === 'robocopy' ? result.summary.bytes_copied : 0,
+        has_log: true,
+      },
+      ...history,
+    ]
+  }
+}
+
+function startScan(id: string, p: Profile) {
+  const phase = (at: number, ph: Extract<JobEvent, { type: 'phase' }>['phase'], detail: string | null) =>
+    later(at, () => send({ type: 'phase', job_id: id, phase: ph, detail }))
+  phase(50, 'checking', `${p.source} → ${p.destination}`)
+  let t = 350
+  if (p.wake_on_lan) {
+    phase(t, 'waking_target', `magic packet to ${p.wake_on_lan.mac}, then up to ${p.wake_on_lan.timeout_secs} s for ${p.wake_on_lan.host} to answer on port 445 (SMB)`)
+    t += 900
+  }
+  if (p.destination.startsWith('\\\\')) {
+    phase(t, 'connecting', p.credentials ? `as ${p.credentials.user}` : null)
+    t += 600
+  }
+  phase(t, 'scanning', `robocopy "${p.source}" "${p.destination}" /MIR /L /BYTES /NP /FP /NDL /MT:16`)
+  const steps = 24
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps
+    later(t + i * 140, () =>
+      send({
+        type: 'scan_progress',
+        job_id: id,
+        dirs_scanned: Math.round(412 * f),
+        current_dir: `${p.source}\\2025\\2025-${String(1 + (i % 12)).padStart(2, '0')}`,
+        files_to_copy: Math.round(TOTAL_FILES * f),
+        bytes_to_copy: Math.round(TOTAL_BYTES * f),
+        files_to_delete: Math.round(FILES_TO_DELETE * f),
+        dirs_to_create: Math.round(37 * f),
+        bytes_to_delete: Math.round(BYTES_TO_DELETE * f),
+        breakdown: breakdown(f),
+      }),
+    )
+  }
+  t += steps * 140 + 200
+  later(t, () =>
+    send({
+      type: 'scan_result',
+      job_id: id,
+      files_to_copy: TOTAL_FILES,
+      bytes_to_copy: TOTAL_BYTES,
+      files_to_delete: p.mode === 'mirror' ? FILES_TO_DELETE : 0,
+      dirs_to_create: 37,
+      bytes_to_delete: p.mode === 'mirror' ? BYTES_TO_DELETE : 0,
+      warning: null,
+      deletions:
+        p.mode === 'mirror'
+          ? [
+              { name: '2024 drafts', is_dir: true, files: 198, bytes: 764 * MB },
+              { name: 'Old exports', is_dir: true, files: 13, bytes: 38.7 * MB },
+              { name: 'Thumbs.db', is_dir: false, files: 1, bytes: 0.4 * MB },
+            ]
+          : [],
+      deletion_groups: p.mode === 'mirror' ? 3 : 0,
+      confirm_deletions: null,
+      breakdown: breakdown(1),
+      preview_stamp: { scanned_at_ms: Date.now(), volume_serial: null },
+    }),
+  )
+  later(t + 60, () => finish(id, { outcome: 'success', summary: null, error: null, elapsed_secs: Math.round(t / 1000) }))
+}
+
+function startCopy(id: string, p: Profile) {
+  send({ type: 'phase', job_id: id, phase: 'checking', detail: `${p.source} → ${p.destination}` })
+  later(200, () =>
+    send({
+      type: 'phase',
+      job_id: id,
+      phase: 'copying',
+      detail: `robocopy "${p.source}" "${p.destination}" /MIR /BYTES /NP /FP /R:1 /W:2 /XJD /NDL /MT:16`,
+    }),
+  )
+  const rnd = seeded(7)
+  const tickMs = 250
+  const startMs = performance.now()
+  let bytes = 0
+  let files = 0
+  let deleted = 0
+  let tick = 0
+  const names = ['IMG_4364.JPG', 'IMG_4365.HEIC', 'DSC01882.JPG', 'VID_20250812.MP4', 'IMG_4371.JPG', 'PXL_0921.jpg']
+  const step = () => {
+    tick++
+    // Deletions first, as robocopy /MIR does them along the way.
+    if (deleted < FILES_TO_DELETE && p.mode === 'mirror') deleted = Math.min(FILES_TO_DELETE, deleted + 18)
+    // Speed: about 105 MB/s, with stretches of small files at a crawl.
+    const smallFiles = tick % 90 > 64 && tick % 90 < 78
+    const mbps = smallFiles ? 14 + rnd() * 10 : 96 + rnd() * 18 + Math.sin(tick / 9) * 6
+    bytes = Math.min(TOTAL_BYTES, bytes + mbps * MB * (tickMs / 1000))
+    // Files keep pace with the bytes, running ahead through the small ones.
+    files = Math.min(TOTAL_FILES, Math.max(files + (smallFiles ? 40 : 2), Math.round((bytes / TOTAL_BYTES) * TOTAL_FILES)))
+    const f = bytes / TOTAL_BYTES
+    const done = bytes >= TOTAL_BYTES
+    if (done) files = TOTAL_FILES
+    const deleting = deleted < FILES_TO_DELETE && p.mode === 'mirror'
+    send({
+      type: 'progress',
+      job_id: id,
+      at_ms: Math.round(performance.now() - startMs),
+      bytes_done: Math.round(bytes),
+      bytes_total: TOTAL_BYTES,
+      files_done: files,
+      files_total: TOTAL_FILES,
+      current_file: done
+        ? ''
+        : deleting
+          ? `${p.destination}\\2024 drafts\\scan_${String(deleted).padStart(4, '0')}.tif`
+          : `${p.source}\\2025\\2025-08 Lisbon\\${names[tick % names.length]}`,
+      current_deleted: deleting && !done,
+      items_deleted: deleted,
+      bytes_deleted: Math.round((deleted / FILES_TO_DELETE) * BYTES_TO_DELETE),
+    })
+    if (tick % 2 === 0 || done) send({ type: 'copy_breakdown', job_id: id, breakdown: breakdown(f, !done) })
+    if (done) {
+      later(400, () =>
+        finish(id, {
+          outcome: 'success',
+          error: null,
+          elapsed_secs: Math.round((performance.now() - startMs) / 1000) + 3,
+          summary: {
+            engine: 'robocopy',
+            exit_code: 3,
+            dirs_copied: 37,
+            files_copied: TOTAL_FILES,
+            files_failed: 0,
+            files_extra: p.mode === 'mirror' ? FILES_TO_DELETE : 0,
+            bytes_copied: TOTAL_BYTES,
+            bytes_failed: 0,
+          },
+        }),
+      )
+      return
+    }
+    later(tickMs, step)
+  }
+  later(600, step)
+}
+
+export function installMockBackend() {
+  mockWindows('main')
+  mockIPC(
+    (cmd, args) => {
+      const a = (args ?? {}) as Record<string, unknown>
+      switch (cmd) {
+        case 'list_profiles':
+          return profiles
+        case 'save_profile': {
+          const p = a.profile as Profile
+          profiles = profiles.some((x) => x.id === p.id) ? profiles.map((x) => (x.id === p.id ? p : x)) : [...profiles, p]
+          return profiles
+        }
+        case 'delete_profile':
+          profiles = profiles.filter((x) => x.id !== a.id)
+          return profiles
+        case 'list_history':
+          return history
+        case 'delete_history_entry':
+          history = history.filter((h) => h.id !== a.id)
+          return history
+        case 'read_log':
+          return [
+            '-------------------------------------------------------------------------------',
+            '   ROBOCOPY     ::     Robust File Copy for Windows',
+            '-------------------------------------------------------------------------------',
+            '  Source : D:\\Photos\\',
+            '    Dest : \\\\nas\\backup\\Photos\\',
+            '   Files : *.*',
+            ' Options : *.* /FP /NDL /S /E /DCOPY:DA /COPY:DAT /PURGE /MIR /MT:16 /R:1 /W:2',
+            '',
+            '\t    New File  \t\t   4.1 m\tD:\\Photos\\2025\\2025-08 Lisbon\\IMG_4364.JPG',
+            '\t    New File  \t\t   3.8 m\tD:\\Photos\\2025\\2025-08 Lisbon\\IMG_4365.HEIC',
+          ].join('\n')
+        case 'open_log_dir':
+          return null
+        case 'start_job': {
+          const req = a.request as JobRequest
+          const id = `demo-${++jobCounter}`
+          running = { id, profile: req.profile, dryRun: req.dry_run, startedMs: Date.now() }
+          if (req.dry_run) startScan(id, req.profile)
+          else startCopy(id, req.profile)
+          return id
+        }
+        case 'cancel_job':
+          if (running && running.id === a.jobId) {
+            const id = running.id
+            setTimeout(() => finish(id, { outcome: 'cancelled', summary: null, error: null, elapsed_secs: 3 }), 300)
+            return true
+          }
+          return false
+        case 'plugin:dialog|confirm':
+        case 'plugin:dialog|ask':
+          // The browser's own dialogs stand in for the native ones.
+          // oxlint-disable-next-line no-alert
+          return window.confirm(String(a.message ?? ''))
+        case 'plugin:dialog|message':
+          // oxlint-disable-next-line no-alert
+          window.alert(String(a.message ?? ''))
+          return null
+        case 'plugin:notification|is_permission_granted':
+          return false
+        case 'plugin:window|is_focused':
+          return true
+        default:
+          return null
+      }
+    },
+    { shouldMockEvents: true },
+  )
+}

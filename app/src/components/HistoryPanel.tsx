@@ -4,6 +4,7 @@ import { askToConfirm } from '../dialogs'
 import { formatBytes, formatDuration, formatWhen, plural } from '../format'
 import type { HistoryEntry } from '../types'
 import { OUTCOME } from '../outcomes'
+import { useAdvanced } from '../mode'
 
 interface Props {
   onClose: () => void
@@ -13,6 +14,7 @@ export function HistoryPanel({ onClose }: Props) {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<{ entry: HistoryEntry; log: string } | null>(null)
+  const advanced = useAdvanced()
 
   useEffect(() => {
     api
@@ -63,11 +65,13 @@ export function HistoryPanel({ onClose }: Props) {
       <div className="history__toolbar">
         <h1>History</h1>
         <div className="history__toolbar-actions">
-          <button type="button" onClick={() => api.openLogDir()}>
-            Open folder
-          </button>
-          <button type="button" className="primary" onClick={onClose}>
-            Back
+          {advanced && (
+            <button type="button" onClick={() => api.openLogDir()}>
+              Open logs folder
+            </button>
+          )}
+          <button type="button" onClick={onClose}>
+            Back to jobs
           </button>
         </div>
       </div>
@@ -129,12 +133,12 @@ export function HistoryPanel({ onClose }: Props) {
               <div className="history__actions">
                 {/* A job that fails before copying (connection, WoL) writes no
                     log, so there is nothing to open. */}
-                {entry.has_log && (
-                  <button type="button" onClick={() => openLog(entry)}>
+                {advanced && entry.has_log && (
+                  <button type="button" className="quiet" onClick={() => openLog(entry)}>
                     View log
                   </button>
                 )}
-                <button type="button" className="danger" onClick={() => remove(entry)}>
+                <button type="button" className="quiet quiet--danger" onClick={() => remove(entry)}>
                   Delete
                 </button>
               </div>

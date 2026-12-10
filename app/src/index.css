@@ -1,5 +1,7 @@
 :root {
   color-scheme: dark;
+  --font: 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Cascadia Mono', Consolas, monospace;
 }
 
 * {
@@ -14,15 +16,33 @@ body,
 }
 
 body {
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0c0c0b;
+  font-family: var(--font);
+  font-feature-settings: 'ss01', 'cv11';
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-button {
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select {
   font-family: inherit;
 }
 
 code,
+pre,
 .mono {
-  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: #ff6a2b;
+  color: #0c0c0b;
 }

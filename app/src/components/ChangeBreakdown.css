@@ -6,11 +6,9 @@
   font-variant-numeric: tabular-nums;
 }
 .breakdown {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: var(--sp-3) var(--sp-4) var(--sp-4);
-  margin-bottom: var(--sp-4);
+  border-top: 1px solid var(--line);
+  padding: var(--sp-4) 0 var(--sp-2);
+  margin-bottom: var(--sp-5);
 }
 .breakdown__header {
   display: flex;
@@ -23,10 +21,14 @@
 .breakdown__title {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-4);
   margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--subtle);
 }
 .breakdown__of {
   color: var(--muted);
@@ -36,9 +38,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--success);
+  color: var(--accent);
   font-size: 11px;
-  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -46,16 +47,16 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--success);
+  background: var(--accent);
   animation: live-pulse 1.6s ease-out infinite;
 }
 @keyframes live-pulse {
   from {
-    box-shadow: 0 0 0 0 rgb(52 211 153 / 0.55);
+    box-shadow: 0 0 0 0 rgb(255 106 43 / 0.55);
   }
   70%,
   to {
-    box-shadow: 0 0 0 7px rgb(52 211 153 / 0);
+    box-shadow: 0 0 0 7px rgb(255 106 43 / 0);
   }
 }
 
@@ -64,31 +65,28 @@
   position: relative;
   display: grid;
   grid-template-columns: repeat(var(--tabs), 1fr);
-  padding: 3px;
-  background: var(--tile);
-  border: 1px solid var(--border);
-  border-radius: 999px;
 }
 .segmented__thumb {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / var(--tabs));
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--accent) 20%, var(--panel));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent);
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  width: calc(100% / var(--tabs));
+  background: var(--text);
   transform: translateX(calc(100% * var(--selected)));
-  transition: transform 0.35s var(--ease-out);
+  transition: transform 0.45s var(--ease-out);
 }
 .segmented__tab {
   position: relative;
-  padding: 3px 14px;
+  padding: 4px 14px 6px;
   background: none;
   border: 0;
-  border-radius: 999px;
-  color: var(--muted);
+  color: var(--subtle);
   font-size: var(--fs-xs);
+}
+.segmented__tab:hover:not(:disabled) {
+  color: var(--text);
+  border: 0;
 }
 .segmented__tab[aria-selected='true'] {
   color: var(--text);
@@ -98,9 +96,8 @@
 .stackbar {
   display: flex;
   gap: 2px;
-  height: 10px;
+  height: 6px;
   margin-bottom: var(--sp-3);
-  border-radius: 999px;
   overflow: hidden;
   background: var(--tile);
 }
@@ -138,22 +135,20 @@
   padding: 6px var(--sp-2);
   background: none;
   border: 0;
-  border-radius: var(--radius-sm);
   text-align: left;
 }
 .kind-row__head:hover:not(:disabled) {
-  background: var(--tile);
+  background: var(--panel);
+  border: 0;
 }
 .kind-row__head:disabled {
   opacity: 1;
   cursor: default;
 }
 .kind-row__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 8px;
+  height: 8px;
   background: var(--c);
-  box-shadow: 0 0 10px color-mix(in oklab, var(--c) 45%, transparent);
 }
 /* The type of the file being copied right now. */
 .kind-row--active .kind-row__dot {
@@ -183,9 +178,8 @@
   color: var(--text);
 }
 .meter {
-  height: 3px;
+  height: 2px;
   margin: 0 var(--sp-2) var(--sp-1) 30px;
-  border-radius: 999px;
   overflow: hidden;
   background: var(--tile);
 }
@@ -208,9 +202,7 @@
   align-items: baseline;
   gap: 6px;
   padding: 2px var(--sp-2);
-  background: var(--tile);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
@@ -232,7 +224,6 @@
   padding: 2px var(--sp-1);
   background: none;
   border: 0;
-  border-radius: 4px;
   color: var(--accent);
   font-size: inherit;
 }
@@ -252,7 +243,6 @@
 .treemap {
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 /* Placed by an inline transform, which also keeps the global
@@ -278,9 +268,8 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 4px;
-  background: color-mix(in oklab, var(--accent) calc(var(--weight) * 100%), var(--tile));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  background: color-mix(in oklab, var(--accent) calc(var(--weight) * 85%), var(--tile));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
   animation: tile-in 0.45s var(--ease-out) var(--delay) both;
   transition:
     filter var(--transition),
@@ -291,7 +280,7 @@
 }
 .tile--drill:hover .tile__inner {
   filter: brightness(1.15);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 80%, white);
+  box-shadow: inset 0 0 0 1px var(--text);
 }
 .tile--rest .tile__inner {
   background: repeating-linear-gradient(135deg, var(--tile) 0 6px, var(--panel) 6px 12px);
@@ -302,8 +291,8 @@
   position: absolute;
   inset: auto 0 0;
   height: calc(var(--done) * 100%);
-  background: linear-gradient(to top, rgb(52 211 153 / 0.42), rgb(52 211 153 / 0.16));
-  box-shadow: inset 0 1.5px 0 rgb(52 211 153 / 0.95);
+  background: linear-gradient(to top, rgb(236 233 225 / 0.3), rgb(236 233 225 / 0.08));
+  box-shadow: inset 0 1px 0 rgb(236 233 225 / 0.9);
   transition: height 0.8s var(--ease-out);
 }
 .tile__text {
@@ -316,7 +305,7 @@
 .tile__name {
   overflow: hidden;
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
   white-space: nowrap;
@@ -357,8 +346,7 @@
 .hbar {
   position: relative;
   display: block;
-  height: 6px;
-  border-radius: 999px;
+  height: 4px;
   overflow: hidden;
   background: var(--tile);
 }
@@ -366,12 +354,11 @@
 .hbar__done {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   transform-origin: left;
   transition: transform var(--settle) var(--ease-out);
 }
 .hbar--files .hbar__fill {
-  background: #a78bfa;
+  background: var(--muted);
 }
 .hbar--bytes .hbar__fill,
 .hbar__done {
@@ -399,30 +386,27 @@
   content: '';
   display: inline-block;
   width: 10px;
-  height: 6px;
+  height: 4px;
   margin-right: 6px;
-  border-radius: 999px;
   vertical-align: middle;
 }
 .sizes__key--files::before {
-  background: #a78bfa;
+  background: var(--muted);
 }
 .sizes__key--bytes::before {
   background: var(--accent);
 }
 .insight {
   margin: var(--sp-3) 0 0;
-  padding: var(--sp-2) var(--sp-3);
+  padding: 2px 0 2px var(--sp-3);
   border-left: 2px solid var(--accent);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: color-mix(in oklab, var(--accent) 7%, transparent);
   color: var(--muted);
   font-size: var(--fs-xs);
   line-height: 1.55;
 }
 .insight strong {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 @media (max-width: 560px) {

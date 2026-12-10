@@ -173,3 +173,23 @@ export function secondsLeft(samples: { tMs: number; progress: number }[], window
   if (gained <= 0 || seconds <= 0) return 0
   return ((1 - last.progress) * seconds) / gained
 }
+
+/**
+ * Two sizes in the larger one's unit, for "6.5 of 19.9 GB": the part as a
+ * bare number, the whole with its unit.
+ */
+export function formatBytesOf(part: number, whole: number): [string, string] {
+  const wholeText = formatBytes(Math.max(part, whole))
+  const unit = wholeText.split(' ')[1]
+  const i = ['B', 'KB', 'MB', 'GB', 'TB'].indexOf(unit)
+  const v = (Number.isFinite(part) && part > 0 ? part : 0) / 1024 ** i
+  // As many decimals as the whole has: "4.00 of 6.20 GB", "6.5 of 19.9 GB".
+  const decimals = wholeText.split(' ')[0].split('.')[1]?.length ?? 0
+  return [v.toFixed(decimals), wholeText]
+}
+
+/** A speed as its number and its unit, set apart: "102.7 MB/s" → ["102.7", "MB/s"]. */
+export function splitSpeed(bytesPerSec: number): [string, string] {
+  const [n, unit] = formatBytes(bytesPerSec).split(' ')
+  return [n, `${unit}/s`]
+}
