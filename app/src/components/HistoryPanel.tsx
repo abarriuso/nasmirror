@@ -6,11 +6,7 @@ import type { HistoryEntry } from '../types'
 import { OUTCOME } from '../outcomes'
 import { useAdvanced } from '../mode'
 
-interface Props {
-  onClose: () => void
-}
-
-export function HistoryPanel({ onClose }: Props) {
+export function HistoryPanel() {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<{ entry: HistoryEntry; log: string } | null>(null)
@@ -70,9 +66,6 @@ export function HistoryPanel({ onClose }: Props) {
               Open logs folder
             </button>
           )}
-          <button type="button" onClick={onClose}>
-            Back to jobs
-          </button>
         </div>
       </div>
 

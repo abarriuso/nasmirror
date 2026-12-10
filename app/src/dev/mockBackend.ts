@@ -320,6 +320,8 @@ function startCopy(id: string, p: Profile) {
   const startMs = performance.now()
   let bytes = 0
   let files = 0
+  let reportedBytes = 0
+  let reportedFiles = 0
   let deleted = 0
   let tick = 0
   const names = ['IMG_4364.JPG', 'IMG_4365.HEIC', 'DSC01882.JPG', 'VID_20250812.MP4', 'IMG_4371.JPG', 'PXL_0921.jpg']
@@ -333,17 +335,23 @@ function startCopy(id: string, p: Profile) {
     bytes = Math.min(TOTAL_BYTES, bytes + mbps * MB * (tickMs / 1000))
     // Files keep pace with the bytes, running ahead through the small ones.
     files = Math.min(TOTAL_FILES, Math.max(files + (smallFiles ? 40 : 2), Math.round((bytes / TOTAL_BYTES) * TOTAL_FILES)))
-    const f = bytes / TOTAL_BYTES
     const done = bytes >= TOTAL_BYTES
     if (done) files = TOTAL_FILES
+    // As the real thing reports: with /MT, files finish (and are counted) in
+    // bursts, so the bytes arrive in steps rather than a smooth stream.
+    if (done || rnd() < 0.3) {
+      reportedBytes = bytes
+      reportedFiles = files
+    }
+    const f = reportedBytes / TOTAL_BYTES
     const deleting = deleted < FILES_TO_DELETE && p.mode === 'mirror'
     send({
       type: 'progress',
       job_id: id,
       at_ms: Math.round(performance.now() - startMs),
-      bytes_done: Math.round(bytes),
+      bytes_done: Math.round(reportedBytes),
       bytes_total: TOTAL_BYTES,
-      files_done: files,
+      files_done: reportedFiles,
       files_total: TOTAL_FILES,
       current_file: done
         ? ''

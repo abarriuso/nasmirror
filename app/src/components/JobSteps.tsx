@@ -52,7 +52,7 @@ export function JobSteps({ steps, scan, source }: Props) {
         return (
           <li key={i} className={`job-step job-step--${active ? 'active' : ended}`}>
             <span className="job-step__icon" aria-hidden="true">
-              {active ? <span className="spinner" /> : ENDED_ICON[ended]}
+              {active ? <span className="job-step__now" /> : ENDED_ICON[ended]}
             </span>
             <div className="job-step__body">
               <div className="job-step__line">

@@ -43,6 +43,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An advanced option to copy what folder links point to (see below).
 
 ### Changed
+- A quieter interface. No more pulsing dots, entrance animations,
+  sliding underlines, rows that light up in orange, arrows on buttons or
+  small capitals in typewriter type for labels. Labels are plain words;
+  monospace is kept for paths, file names and commands; colour is kept for
+  how a run went. The ring loses its legend and its hint, and what it shows
+  under the pointer fits on a small plain panel. The job list loses its
+  numbers and its count, History loses its own "Back to jobs" (the header
+  has Jobs), and a time left reads "5–9 min".
 - Every screen restyled: near-black with one orange, the Geist typeface
   (shipped with the app, nothing loaded from the web), and lists on fine
   rules instead of rounded cards. Screens fade in, and each file type has
@@ -67,6 +75,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   advanced options.
 
 ### Fixed
+- The ring lay nearly flat during a real copy. Robocopy reports in bursts
+  (with /MT many files finish at once), and the ring took its scale from
+  the highest burst while drawing a smoothed line well below it. It now
+  takes the scale from the line it draws.
+- The copy screen's footer no longer leads with "Other 46%": it names the
+  types of file being copied.
 - **A preview could be confirmed hours later, and the copy trusted it**:
   confirming skips the second scan, and with it the check of what mirror
   mode deletes. Left on screen while another disk took the destination's

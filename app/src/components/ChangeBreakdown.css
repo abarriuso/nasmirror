@@ -23,44 +23,16 @@
   align-items: center;
   gap: var(--sp-4);
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 400;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--subtle);
 }
 .breakdown__of {
   color: var(--muted);
 }
 
-.live-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.live-badge__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: live-pulse 1.6s ease-out infinite;
-}
-@keyframes live-pulse {
-  from {
-    box-shadow: 0 0 0 0 rgb(255 106 43 / 0.55);
-  }
-  70%,
-  to {
-    box-shadow: 0 0 0 7px rgb(255 106 43 / 0);
-  }
-}
 
-/* Tabs as a segmented control: one thumb slides under the selected tab. */
+/* Tabs: a line under the one chosen. */
 .segmented {
   position: relative;
   display: grid;
@@ -74,7 +46,6 @@
   width: calc(100% / var(--tabs));
   background: var(--text);
   transform: translateX(calc(100% * var(--selected)));
-  transition: transform 0.45s var(--ease-out);
 }
 .segmented__tab {
   position: relative;
@@ -138,8 +109,10 @@
   text-align: left;
 }
 .kind-row__head:hover:not(:disabled) {
-  background: var(--panel);
   border: 0;
+}
+.kind-row__head:hover:not(:disabled) .kind-row__label {
+  color: var(--text);
 }
 .kind-row__head:disabled {
   opacity: 1;
@@ -151,14 +124,9 @@
   background: var(--c);
 }
 /* The type of the file being copied right now. */
-.kind-row--active .kind-row__dot {
-  animation: dot-beat 1.1s ease-in-out infinite;
-}
-@keyframes dot-beat {
-  50% {
-    transform: scale(1.35);
-    box-shadow: 0 0 14px var(--c);
-  }
+.kind-row--active .kind-row__label {
+  color: var(--text);
+  font-weight: 500;
 }
 .kind-row__label {
   overflow: hidden;
@@ -269,21 +237,16 @@
   height: 100%;
   overflow: hidden;
   background: color-mix(in oklab, var(--accent) calc(var(--weight) * 85%), var(--tile));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
-  animation: tile-in 0.45s var(--ease-out) var(--delay) both;
-  transition:
-    filter var(--transition),
-    box-shadow var(--transition);
+  transition: box-shadow var(--transition);
 }
 .tile--drill {
   cursor: zoom-in;
 }
 .tile--drill:hover .tile__inner {
-  filter: brightness(1.15);
   box-shadow: inset 0 0 0 1px var(--text);
 }
 .tile--rest .tile__inner {
-  background: repeating-linear-gradient(135deg, var(--tile) 0 6px, var(--panel) 6px 12px);
+  background: var(--tile);
 }
 /* What the copy has done of the folder rises from the bottom, with a crisp
    waterline (a scaled layer would blur it, so this one grows in height). */
@@ -314,12 +277,6 @@
   color: color-mix(in oklab, var(--text) 78%, transparent);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-}
-@keyframes tile-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
 }
 
 /* By size: share of files against share of data, per size class. */
@@ -434,10 +391,5 @@
   .hbar__fill,
   .hbar__done {
     transition: none;
-  }
-  .live-badge__dot,
-  .kind-row--active .kind-row__dot,
-  .tile__inner {
-    animation: none;
   }
 }

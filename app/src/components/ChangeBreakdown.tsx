@@ -30,8 +30,6 @@ interface Props {
   planned: Breakdown
   /** What the copy has copied, in the rows of `planned`; absent before the copy. */
   copied?: Breakdown | null
-  /** Still changing: the scan or the copy is running. */
-  live?: boolean
   /** The file the copy is on, to point at its kind. */
   currentFile?: string
   title: string
@@ -44,7 +42,7 @@ const formatPct = (n: number) => `${n < 10 && n > 0 ? n.toFixed(1) : Math.round(
  * live while the scan finds it and the copy works through it: the plan as
  * the track, what is done as the fill.
  */
-export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, live, currentFile, title }: Props) {
+export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, currentFile, title }: Props) {
   const advanced = useAdvanced()
   const [chosen, setTab] = useState<Tab>('kinds')
   const tab = advanced ? chosen : 'kinds'
@@ -54,12 +52,6 @@ export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, 
       <header className="breakdown__header">
         <h3 className="breakdown__title">
           {title}
-          {live && (
-            <span className="live-badge">
-              <span className="live-badge__dot" aria-hidden="true" />
-              Live
-            </span>
-          )}
         </h3>
         {advanced && (
         <div
@@ -110,7 +102,7 @@ function Amount({ planned, done }: { planned: Tally; done: Tally | null }) {
 
 // ── By kind ─────────────────────────────────────────────────────────
 
-function KindsView({ planned, copied, currentFile }: Omit<Props, 'title' | 'live'>) {
+function KindsView({ planned, copied, currentFile }: Omit<Props, 'title'>) {
   const listRef = useRef<HTMLUListElement>(null)
   useFlip(listRef)
   const [open, setOpen] = useState<FileKind | null>(null)
@@ -229,7 +221,7 @@ interface TileData {
   done: Tally | null
 }
 
-function FoldersView({ planned, copied }: Omit<Props, 'title' | 'live' | 'currentFile'>) {
+function FoldersView({ planned, copied }: Omit<Props, 'title' | 'currentFile'>) {
   const [path, setPath] = useState<string[]>([])
   const boxRef = useRef<HTMLDivElement>(null)
   const width = useWidth(boxRef)
@@ -278,7 +270,7 @@ function FoldersView({ planned, copied }: Omit<Props, 'title' | 'live' | 'curren
         </span>
       </nav>
       <div className="treemap" ref={boxRef} style={{ height: TREEMAP_HEIGHT }}>
-        {tiles.map((t, i) => {
+        {tiles.map((t) => {
           const { node: folder, tally } = t.data
           const key = [...shownPath, folder?.name ?? '*'].join('\\')
           const name = folder?.name ?? 'Other files and folders'
@@ -292,7 +284,6 @@ function FoldersView({ planned, copied }: Omit<Props, 'title' | 'live' | 'curren
             height: t.h,
             '--weight': weight,
             '--done': done ?? 0,
-            '--delay': `${Math.min(i, 12) * 25}ms`,
           } as CSSProperties
           const content = (
             <span className="tile__inner">
@@ -335,7 +326,7 @@ function FoldersView({ planned, copied }: Omit<Props, 'title' | 'live' | 'curren
 
 // ── By size ─────────────────────────────────────────────────────────
 
-function SizesView({ planned, copied }: Omit<Props, 'title' | 'live' | 'currentFile'>) {
+function SizesView({ planned, copied }: Omit<Props, 'title' | 'currentFile'>) {
   const total = planned.folders
   const small = smallFiles(planned)
   const smallShare = share(small.files, total.files)

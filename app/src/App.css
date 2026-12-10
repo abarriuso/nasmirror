@@ -1,7 +1,11 @@
 /* ── Tokens ─────────────────────────────────────────────────────
    Near-black, bone white and one orange. No cards and no rounded corners:
    things sit on the page, set apart by space and hairlines. Colours keep
-   fixed roles. Contrast on --bg: --text 16:1, --muted 6.7:1, --subtle
+   fixed roles: orange is the copy itself, green, amber and red are how a
+   run went, nothing else is coloured. Monospace is for literal strings
+   (paths, file names, commands), never for labels. Nothing moves unless
+   something changed; hover only brightens what is under the pointer.
+   Contrast on --bg: --text 16:1, --muted 6.7:1, --subtle
    5:1 (secondary small text), --faint 3.7:1 (large or decorative only). */
 :root {
   --sp-1: 4px;
@@ -105,9 +109,8 @@
 .mode-switch__option[aria-checked='true'] {
   color: var(--text);
 }
-/* The line under the section and the mode chosen grows from the left. */
-.app-nav__link::after,
-.mode-switch__option::after {
+.app-nav__link[aria-current='page']::after,
+.mode-switch__option[aria-checked='true']::after {
   content: '';
   position: absolute;
   left: 8px;
@@ -115,13 +118,6 @@
   bottom: 0;
   height: 1px;
   background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.4s var(--ease-out);
-}
-.app-nav__link[aria-current='page']::after,
-.mode-switch__option[aria-checked='true']::after {
-  transform: scaleX(1);
 }
 .app-nav__link:disabled {
   opacity: 0.4;
@@ -153,22 +149,12 @@
   background: var(--border);
   border: 3px solid var(--bg);
 }
-.app-main::-webkit-scrollbar-thumb:hover {
-  background: var(--subtle);
-}
 .app-main::-webkit-scrollbar-corner {
   background: transparent;
 }
 .screen {
   width: 100%;
   max-width: 1000px;
-  animation: screen-in 0.55s var(--ease-out) backwards;
-}
-@keyframes screen-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
 }
 /* The copy takes the whole window. */
 .app-main--job {
@@ -180,13 +166,12 @@
 }
 
 /* ── Type ─────────────────────────────────────────────────────── */
-.eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--subtle);
-  margin-bottom: var(--sp-3);
+.screen-context {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  margin-bottom: var(--sp-2);
 }
 .headline {
   font-weight: 300;
@@ -195,17 +180,6 @@
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-.headline__count {
-  margin-left: 16px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  color: var(--faint);
-}
-.headline__count::before {
-  content: '/ ';
 }
 .headline__unit {
   color: var(--muted);
@@ -240,14 +214,10 @@ button {
   transition:
     border-color var(--transition),
     background-color var(--transition),
-    color var(--transition),
-    transform 0.12s ease;
+    color var(--transition);
 }
 button:hover:not(:disabled) {
   border-color: var(--text);
-}
-button:active:not(:disabled) {
-  transform: translateY(1px);
 }
 button:disabled {
   opacity: 0.45;
@@ -260,9 +230,8 @@ button.primary {
   font-weight: 500;
 }
 button.primary:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: #fff;
+  border-color: #fff;
 }
 button.danger {
   color: var(--danger);
@@ -271,30 +240,6 @@ button.danger {
 button.danger:hover:not(:disabled) {
   border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 10%, transparent);
-}
-button.go {
-  min-width: 104px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-}
-button.go span {
-  transition: transform 0.35s var(--ease-out);
-}
-.profile-card:hover button.go:not(:disabled),
-button.go:focus-visible {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
-}
-button.go:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-button.go:hover:not(:disabled) span {
-  transform: translateX(3px);
 }
 button.quiet,
 button.link-btn {
@@ -374,11 +319,8 @@ input[type='radio'] {
 .field > span,
 .mode-picker legend,
 .advanced-grid label {
-  color: var(--subtle);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  color: var(--muted);
+  font-size: var(--fs-xs);
 }
 .field-row {
   display: flex;
@@ -396,10 +338,7 @@ input[type='radio'] {
   cursor: pointer;
 }
 .field.field--checkbox > span {
-  font-family: var(--font);
   font-size: var(--fs-sm);
-  letter-spacing: 0;
-  text-transform: none;
   color: var(--text);
 }
 .field--checkbox input {
@@ -445,7 +384,7 @@ input[type='radio'] {
     background-color var(--transition);
 }
 .mode-option:hover {
-  background: var(--panel);
+  border-color: var(--border);
 }
 .mode-option strong {
   font-weight: 500;
@@ -480,10 +419,7 @@ input[type='radio'] {
 .advanced-grid label.field--checkbox {
   flex-direction: row;
   grid-column: span 2;
-  font-family: var(--font);
   font-size: var(--fs-sm);
-  letter-spacing: 0;
-  text-transform: none;
   color: var(--text);
 }
 
@@ -507,51 +443,11 @@ input[type='radio'] {
 .profile-card {
   position: relative;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-5);
   padding: 20px 0;
   border-bottom: 1px solid var(--line);
-  transition: background-color 0.25s ease;
-  animation: row-in 0.6s var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms + 80ms);
-}
-@keyframes row-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-/* A rule of orange grows down the left of the row you are on. */
-.profile-card::before {
-  content: '';
-  position: absolute;
-  left: -16px;
-  top: 22px;
-  bottom: 22px;
-  width: 2px;
-  background: var(--accent);
-  transform: scaleY(0);
-  transform-origin: top;
-  transition: transform 0.45s var(--ease-out);
-}
-.profile-card:hover::before,
-.profile-card:focus-within::before {
-  transform: scaleY(1);
-}
-.profile-card:hover {
-  background: linear-gradient(90deg, var(--panel), transparent 70%);
-}
-.profile-card__index {
-  align-self: start;
-  padding-top: 6px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--faint);
-  transition: color var(--transition);
-}
-.profile-card:hover .profile-card__index {
-  color: var(--accent);
 }
 .profile-card__main {
   display: flex;
@@ -580,39 +476,25 @@ input[type='radio'] {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px var(--sp-5);
   margin-top: 10px;
+  font-size: var(--fs-xs);
 }
+/* One line: how it copies · when it last ran, with even separators. */
 .profile-card__badges {
   display: flex;
-  gap: var(--sp-4);
 }
+.profile-card__badges::after,
+.profile-card__mode + .profile-card__mode::before {
+  content: '·';
+  margin: 0 7px;
+  color: var(--faint);
+}
+/* How the job copies: plain words, not a status, so not coloured. */
 .profile-card__mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--muted);
+  font-size: var(--fs-xs);
 }
-.profile-card__mode::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-}
-.profile-card__mode--mirror {
-  color: var(--warning);
-}
-.profile-card__mode--restic {
-  color: var(--success);
-}
-.profile-card__mode--robocopy::before {
-  background: none;
-  box-shadow: inset 0 0 0 1px currentColor;
-}
+
 .profile-card__last {
   color: var(--muted);
   font-size: var(--fs-xs);
@@ -679,12 +561,9 @@ input[type='radio'] {
 }
 .preview-panel__label {
   display: block;
-  margin-bottom: 4px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--faint);
+  margin-bottom: 2px;
+  font-size: var(--fs-xs);
+  color: var(--subtle);
 }
 .preview-panel__path {
   display: block;
@@ -725,30 +604,6 @@ input[type='radio'] {
 }
 .preview-panel__stop strong {
   font-weight: 500;
-}
-
-/* While the scan runs: a light travels along a hairline. */
-.scanbar {
-  position: relative;
-  height: 1px;
-  overflow: hidden;
-  background: var(--line);
-}
-.scanbar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  width: 32%;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: scan 1.8s var(--ease-in-out) infinite;
-}
-@keyframes scan {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(320%);
-  }
 }
 
 /* What mirror mode would delete, and the warnings around it. */
@@ -836,7 +691,6 @@ input[type='radio'] {
   line-height: 1;
   letter-spacing: -0.065em;
   font-variant-numeric: tabular-nums;
-  transition: color 0.6s ease;
 }
 .job-view__pct span {
   font-size: 0.3em;
@@ -876,35 +730,6 @@ input[type='radio'] {
   font-size: var(--fs-sm);
   color: var(--faint);
 }
-.job-view__key {
-  margin-top: clamp(24px, 6vh, 56px);
-  max-width: 330px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--subtle);
-}
-.job-view__key p {
-  display: flex;
-  gap: var(--sp-3);
-  margin-bottom: 10px;
-}
-.job-view__key i {
-  flex: none;
-  margin-top: 6px;
-}
-.key-ring {
-  width: 14px;
-  height: 6px;
-  border: 1px solid #8a877e;
-  border-radius: 50%;
-}
-.key-light {
-  width: 14px;
-  height: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
-  margin-top: 8px !important;
-}
 
 .ring {
   position: relative;
@@ -918,32 +743,9 @@ input[type='radio'] {
   max-height: calc(100vh - 56px - 72px);
   cursor: grab;
   touch-action: none;
-  animation: ring-in 1.2s var(--ease-out) backwards;
 }
 .ring__canvas:active {
   cursor: grabbing;
-}
-@keyframes ring-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-.ring__hint {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 6px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-  opacity: 0;
-  transition: opacity 0.4s ease;
-  pointer-events: none;
-}
-.ring:hover .ring__hint {
-  opacity: 1;
 }
 
 .job-view__foot {
@@ -968,27 +770,9 @@ input[type='radio'] {
 }
 .job-view__file em {
   font-style: normal;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
   color: var(--muted);
-}
-.live-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent);
-  animation: live-dot 1.8s ease-in-out infinite;
-}
-.live-dot--idle {
-  background: var(--faint);
-  box-shadow: none;
-  animation: none;
-}
-@keyframes live-dot {
-  50% {
-    opacity: 0.45;
-    box-shadow: 0 0 4px var(--accent);
-  }
 }
 .kinds-line {
   display: flex;
@@ -1030,10 +814,7 @@ input[type='radio'] {
   padding: var(--sp-4) var(--sp-4) var(--sp-4) 0;
 }
 .stat__label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
   color: var(--subtle);
 }
 .stat__value {
@@ -1092,31 +873,6 @@ input[type='radio'] {
 /* ── Results ──────────────────────────────────────────────────── */
 .results-panel {
   max-width: 720px;
-}
-.results-panel__icon {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  font-size: 18px;
-  margin-bottom: var(--sp-5);
-  border: 1px solid currentColor;
-  animation: result-mark 0.8s var(--ease-out) 0.1s backwards;
-}
-@keyframes result-mark {
-  from {
-    opacity: 0;
-    transform: scale(0.6) rotate(-45deg);
-  }
-}
-.results-panel--ok .results-panel__icon {
-  color: var(--success);
-}
-.results-panel--warn .results-panel__icon {
-  color: var(--warning);
-}
-.results-panel--error .results-panel__icon {
-  color: var(--danger);
 }
 .results-panel h2 {
   font-weight: 300;
@@ -1230,10 +986,6 @@ input[type='radio'] {
   gap: var(--sp-4);
   padding: 18px 0;
   border-bottom: 1px solid var(--line);
-  animation: row-in 0.5s var(--ease-out) backwards;
-}
-.history__item:nth-child(-n + 12) {
-  animation-delay: calc(var(--i, 0) * 30ms);
 }
 .history__main {
   display: flex;
@@ -1270,20 +1022,8 @@ input[type='radio'] {
   color: var(--warning);
 }
 .history__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
   color: var(--muted);
-}
-.history__badge::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  background: currentColor;
 }
 .history__badge--ok {
   color: var(--success);
@@ -1329,7 +1069,6 @@ input[type='radio'] {
   display: flex;
   gap: var(--sp-3);
   align-items: flex-start;
-  animation: row-in 0.45s var(--ease-out) backwards;
 }
 .job-step__icon {
   flex: 0 0 18px;
@@ -1398,16 +1137,10 @@ input[type='radio'] {
 .job-step--stopped .job-step__label {
   color: var(--warning);
 }
-.spinner {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--accent);
-  animation: spin 1.4s var(--ease-in-out) infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(180deg);
-  }
+.job-step__now {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
 }
 
 /* A disclosure for technical details (steps, commands). */
@@ -1461,24 +1194,6 @@ input[type='radio'] {
   transform: rotate(90deg);
 }
 
-/* ── Loading ──────────────────────────────────────────────────────
-   Takes the same room as the real rows, so the list does not jump. */
-.skeleton-card {
-  height: 96px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(90deg, transparent 25%, var(--panel) 50%, transparent 75%);
-  background-size: 400% 100%;
-  animation: skeleton-shimmer 1.6s ease-in-out infinite;
-}
-@keyframes skeleton-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-
 /* ── Responsive ───────────────────────────────────────────────── */
 @media (max-width: 960px) {
   .app-header {
@@ -1503,29 +1218,14 @@ input[type='radio'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .screen,
-  .profile-card,
-  .history__item,
-  .job-step,
-  .ring__canvas,
-  .results-panel__icon,
-  .skeleton-card,
-  .live-dot,
-  .scanbar::after,
-  .spinner {
-    animation: none;
-  }
   .collapse,
-  .caret,
-  .profile-card::before,
-  .app-nav__link::after,
-  .mode-switch__option::after {
+  .caret {
     transition: none;
   }
 }
 
 /* ── Reading the ring ─────────────────────────────────────────────
-   What is under the pointer, on a pane of smoked glass. */
+   What is under the pointer, on a panel beside it. */
 .ring__canvas--reading {
   cursor: crosshair;
 }
@@ -1533,68 +1233,41 @@ input[type='radio'] {
   position: absolute;
   z-index: 3;
   width: max-content;
-  max-width: 280px;
+  max-width: 260px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 12px 14px 13px;
-  background: rgb(18 18 17 / 0.82);
-  backdrop-filter: blur(10px);
+  gap: 2px;
+  padding: 10px 12px 11px;
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-left: 2px solid var(--accent);
   pointer-events: none;
-  animation: tip-in 0.25s var(--ease-out);
 }
-@keyframes tip-in {
-  from {
-    opacity: 0;
-  }
-}
-.ring-tip--slow {
-  border-left-color: var(--warning);
-}
-.ring-tip--fast {
-  border-left-color: var(--success);
-}
-.ring-tip__eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.ring-tip__label {
+  font-size: var(--fs-xs);
   color: var(--subtle);
 }
 .ring-tip__value {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 300;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  margin: 2px 0 2px;
 }
 .ring-tip__line {
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .ring-tip__file {
   margin-top: 4px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ring-tip__note {
-  margin-top: 6px;
-  padding-top: 7px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-  white-space: normal;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ring-tip {
-    animation: none;
-  }
+.ring-tip__slow {
+  margin-top: 4px;
+  font-size: var(--fs-xs);
+  color: var(--warning);
 }

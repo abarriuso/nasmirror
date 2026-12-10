@@ -38,12 +38,12 @@ const READ_SPAN_MS = 2_500
 const REFRESH_MS = 250
 
 interface Reading {
-  eyebrow: string
+  label: string
   value: string
   lines: string[]
   file?: string
-  note?: string
-  tone?: 'slow' | 'fast'
+  /** Why this moment was slow, when it was. */
+  slow?: string
 }
 
 function baseName(path: string): string {
@@ -64,9 +64,9 @@ function fileAt(samples: readonly SpeedSample[], t: number): SpeedSample | undef
 function readMoment(samples: readonly SpeedSample[], u: number, nowMs: number): Reading {
   const t = nowMs - LAG_MS - WINDOW_MS + u * WINDOW_MS
   const ago = Math.max(1, Math.round((nowMs - t) / 1000))
-  const eyebrow = `${ago} s ago`
+  const label = `${ago} s ago`
   if (samples.length === 0 || t < samples[0].tMs) {
-    return { eyebrow, value: '—', lines: ['The copy had not started yet.'] }
+    return { label, value: '—', lines: ['Not started yet'] }
   }
   const near = samples.filter((s) => Math.abs(s.tMs - t) <= READ_SPAN_MS)
   const pool = near.length > 0 ? near : [samples.reduce((a, s) => (Math.abs(s.tMs - t) < Math.abs(a.tMs - t) ? s : a))]
@@ -75,28 +75,20 @@ function readMoment(samples: readonly SpeedSample[], u: number, nowMs: number): 
   const items = average(pool, 'itemsPerSec')
   const avgSpeed = average(minute, 'bytesPerSec')
   const avgItems = average(minute, 'itemsPerSec')
-  const peak = minute.reduce((a, s) => Math.max(a, s.bytesPerSec), 0)
   const at = pool[pool.length - 1]
   const named = fileAt(samples, t)
-  let note: string | undefined
-  let tone: Reading['tone']
-  if (avgSpeed > 0 && speed < avgSpeed * 0.6) {
-    tone = 'slow'
-    note =
-      items > avgItems * 1.3
-        ? 'Slower here: many small files, and each one costs a round trip to the destination.'
-        : 'Slower here than the rest of the minute: the network or the disk held it back.'
-  } else if (peak > 0 && speed >= peak * 0.97) {
-    tone = 'fast'
-    note = 'The fastest moment of the minute.'
-  }
+  const slow =
+    avgSpeed > 0 && speed < avgSpeed * 0.6
+      ? items > avgItems * 1.3
+        ? 'Slow: many small files'
+        : 'Slow: network or disk'
+      : undefined
   return {
-    eyebrow,
+    label,
     value: formatSpeed(speed),
     lines: [`${perSecond(items)} · at ${Math.floor(at.progress * 100)}%`],
     file: named?.file ? `${named.deleted ? 'Deleted ' : ''}${baseName(named.file)}` : undefined,
-    note,
-    tone,
+    slow,
   }
 }
 
@@ -105,13 +97,11 @@ function readNow(samples: readonly SpeedSample[], nowMs: number): Reading {
   const minute = samples.filter((s) => s.tMs >= nowMs - WINDOW_MS)
   const named = fileAt(samples, Infinity)
   return {
-    eyebrow: 'Now · the slot at twelve',
+    label: 'Now',
     value: formatSpeed(average(recent, 'bytesPerSec')),
     lines: [
       perSecond(average(recent, 'itemsPerSec')),
-      `Last minute: ${formatSpeed(average(minute, 'bytesPerSec'))} on average, ${formatSpeed(
-        minute.reduce((a, s) => Math.max(a, s.bytesPerSec), 0),
-      )} at best`,
+      `Minute average ${formatSpeed(average(minute, 'bytesPerSec'))}`,
     ],
     file: named?.file ? `${named.deleted ? 'Deleted ' : ''}${baseName(named.file)}` : undefined,
   }
@@ -119,9 +109,9 @@ function readNow(samples: readonly SpeedSample[], nowMs: number): Reading {
 
 function readInside(totals: RingTotals): Reading {
   return {
-    eyebrow: 'Copied so far · the light inside',
+    label: 'Copied',
     value: totals.percent,
-    lines: [totals.data, totals.files, ...(totals.deleted ? [totals.deleted] : []), totals.eta ?? 'Working out the time left…'],
+    lines: [totals.data, totals.files, ...(totals.deleted ? [totals.deleted] : []), ...(totals.eta ? [totals.eta] : [])],
   }
 }
 
@@ -221,7 +211,7 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
       />
       {reading && pointer && (
         <div
-          className={`ring-tip${reading.tone ? ` ring-tip--${reading.tone}` : ''}`}
+          className="ring-tip"
           style={{
             left: pointer.x,
             top: pointer.y,
@@ -229,7 +219,7 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
           }}
           aria-hidden="true"
         >
-          <span className="ring-tip__eyebrow">{reading.eyebrow}</span>
+          <span className="ring-tip__label">{reading.label}</span>
           <span className="ring-tip__value">{reading.value}</span>
           {reading.lines.map((l) => (
             <span key={l} className="ring-tip__line">
@@ -237,12 +227,9 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
             </span>
           ))}
           {reading.file && <span className="ring-tip__file">{reading.file}</span>}
-          {reading.note && <span className="ring-tip__note">{reading.note}</span>}
+          {reading.slow && <span className="ring-tip__slow">{reading.slow}</span>}
         </div>
       )}
-      <figcaption className="ring__hint" aria-hidden="true">
-        point to read · drag to turn · double-click to reset
-      </figcaption>
     </figure>
   )
 })
