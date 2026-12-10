@@ -217,13 +217,13 @@ describe('formatEtaRange', () => {
   })
 
   it('shows a range when the ends differ', () => {
-    expect(formatEtaRange(120, 300)).toBe('2 min–5 min')
+    expect(formatEtaRange(120, 300)).toBe('2–5 min')
   })
 
   it('switches to hours and minutes past one hour', () => {
     expect(formatEtaRange(3600, 3600)).toBe('1 h')
     expect(formatEtaRange(3900, 3900)).toBe('1 h 5 min')
-    expect(formatEtaRange(3600, 7200)).toBe('1 h–2 h')
+    expect(formatEtaRange(3600, 7200)).toBe('1–2 h')
   })
 
   it('avoids a rounded "0 min" on very short stretches', () => {

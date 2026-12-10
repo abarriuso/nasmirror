@@ -116,7 +116,7 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
 
   return (
     <div className="profile-form">
-      <p className="eyebrow">{initial ? 'Edit job' : 'New job'}</p>
+      <p className="screen-context">{initial ? 'Edit job' : 'New job'}</p>
       <h1 className="headline">{profile.name.trim() || (initial ? initial.name : 'Untitled job')}</h1>
 
       <label className="field">

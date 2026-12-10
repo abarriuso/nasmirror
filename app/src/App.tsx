@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, onJobEvent } from './api'
 import type {
@@ -596,7 +596,7 @@ export default function App() {
 
       <main ref={mainRef} className={`app-main app-main--${view.kind}`}>
         <div className="screen" key={screenKey}>
-        {view.kind === 'history' && <HistoryPanel onClose={goToList} />}
+        {view.kind === 'history' && <HistoryPanel />}
 
         {view.kind === 'list' && (
           <ProfileList
@@ -621,20 +621,15 @@ export default function App() {
 
         {view.kind === 'analyzing' && (
           <div className="preview-panel">
-            <p className="eyebrow">Before copying</p>
-            <h1 className="headline">{view.profile.name}</h1>
+            <p className="screen-context">{view.profile.name}</p>
+            <h1 className="headline">Comparing the folders</h1>
             <Route source={view.profile.source} destination={view.profile.destination} />
-            <div className="scanbar" aria-hidden="true" />
             <JobSteps steps={job.steps} scan={job.scan} source={view.profile.source} />
             {hasFiles(job.planned) && (
-              <ChangeBreakdown planned={job.planned} live={job.phase === 'scanning'} title="Found to copy so far" />
+              <ChangeBreakdown planned={job.planned} title="Found to copy so far" />
             )}
             {job.phase === 'scanning' && (
-              <p className="field-hint">
-                Nothing is copied or deleted yet. Robocopy is comparing every file in the source
-                with the destination; on a large folder over the network that takes a while, and
-                you will see the result before anything is done.
-              </p>
+              <p className="field-hint">Nothing is copied or deleted until you confirm.</p>
             )}
             <div className="form-actions">
               <button type="button" disabled={cancelling} onClick={cancelAnalysis}>
@@ -751,9 +746,7 @@ function ProfileList({
     <div className="profile-list">
       <div className="screen-head">
         <h1 className="headline">
-          Jobs
-          {!loading && profiles.length > 0 && <span className="headline__count">{profiles.length}</span>}
-        </h1>
+Jobs</h1>
         <button className="primary" onClick={onNew}>
           New job
         </button>
@@ -763,8 +756,6 @@ function ProfileList({
       {loading && (
         <div aria-busy="true" aria-live="polite">
           <span className="sr-only">Loading jobs…</span>
-          <div className="skeleton-card" />
-          <div className="skeleton-card" />
         </div>
       )}
       {!loading && profiles.length === 0 && (
@@ -777,11 +768,8 @@ function ProfileList({
         </div>
       )}
       <ul className="profile-cards" role="list">
-        {profiles.map((p, i) => (
-          <li key={p.id} className="profile-card" style={{ '--i': i } as CSSProperties}>
-            <span className="profile-card__index" aria-hidden="true">
-              {String(i + 1).padStart(2, '0')}
-            </span>
+        {profiles.map((p) => (
+          <li key={p.id} className="profile-card">
             <div className="profile-card__main">
               <strong>{p.name}</strong>
               {/* One line each: on a single line a long source pushed the
@@ -836,7 +824,6 @@ function ProfileList({
                 </>
               ) : (
                 <button
-                  className="go"
                   disabled={busy}
                   onClick={() => {
                     if (p.credentials || p.engine === 'restic') {
@@ -846,7 +833,7 @@ function ProfileList({
                     }
                   }}
                 >
-                  Start <span aria-hidden="true">→</span>
+                  Start
                 </button>
               )}
               <button className="quiet" onClick={() => onEdit(p)}>
@@ -975,7 +962,7 @@ function PreviewPanel({
   const unlistedBytes = Math.max(0, scan.bytes_to_delete - deletions.reduce((sum, g) => sum + g.bytes, 0))
   return (
     <div className="preview-panel">
-      <p className="eyebrow">{name} · before copying</p>
+      <p className="screen-context">{name}</p>
       {notice && (
         <p className="preview-panel__notice" role="status">
           {notice}
@@ -1014,7 +1001,7 @@ function PreviewPanel({
       {filesToDelete > 0 && (
         <div className="preview-panel__danger">
           <p>
-            ⚠ Mirror mode will <strong>delete</strong>{' '}
+            Mirror mode will <strong>delete</strong>{' '}
             <strong>{plural(filesToDelete, 'file or folder', 'files or folders')}</strong> (
             {formatBytes(scan.bytes_to_delete)}) from the destination, because{' '}
             {filesToDelete === 1 ? 'it is' : 'they are'} not in the source:

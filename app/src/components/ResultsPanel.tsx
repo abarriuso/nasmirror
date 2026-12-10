@@ -57,7 +57,6 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
   const stopped = result.outcome === 'cancelled'
   return (
     <div className={`results-panel results-panel--${info.tone}`}>
-      <div className="results-panel__icon" role="img" aria-label={info.title}>{info.icon}</div>
       <h2>{info.title}</h2>
       <p className="results-panel__job">
         <strong>{profile.name}</strong>

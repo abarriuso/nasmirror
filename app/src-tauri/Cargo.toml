@@ -24,6 +24,7 @@ tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 tokio = { version = "1", features = ["process", "rt-multi-thread", "macros", "sync", "time", "net"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -35,6 +36,7 @@ regex-lite = "0.1"
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Dwm",
     "Win32_NetworkManagement_WNet",
     "Win32_Networking_WinSock",
     "Win32_Security",

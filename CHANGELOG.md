@@ -43,6 +43,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An advanced option to copy what folder links point to (see below).
 
 ### Changed
+- A quieter interface. No more pulsing dots, entrance animations,
+  sliding underlines, rows that light up in orange, arrows on buttons or
+  small capitals in typewriter type for labels. Labels are plain words;
+  monospace is kept for paths, file names and commands; colour is kept for
+  how a run went. The ring loses its legend and its hint, and what it shows
+  under the pointer fits on a small plain panel. The job list loses its
+  numbers and its count, History loses its own "Back to jobs" (the header
+  has Jobs), and a time left reads "5–9 min".
+- The window is all of a piece: NASMirror's own icon (a folder and its
+  mirror, with the orange line) instead of Tauri's, a title bar in the app's
+  near-black on Windows 11, and the title just "NASMirror". The content
+  runs to the same right edge as the header.
+- The ring: smoothed over about 10 seconds instead of 5, so robocopy's
+  bursts no longer stripe its top; it tilts no further than a three-quarter
+  view (from straight above the metal had nothing to reflect and looked
+  like grey plastic); and the light inside fades in and out at its ends
+  instead of cutting a dark wedge with straight edges.
 - Every screen restyled: near-black with one orange, the Geist typeface
   (shipped with the app, nothing loaded from the web), and lists on fine
   rules instead of rounded cards. Screens fade in, and each file type has
@@ -67,6 +84,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   advanced options.
 
 ### Fixed
+- Opening NASMirror while it was already open started a second copy of the
+  app, which knew nothing of the job running in the first. It now brings
+  the open window forward.
+- The ring lay nearly flat during a real copy. Robocopy reports in bursts
+  (with /MT many files finish at once), and the ring took its scale from
+  the highest burst while drawing a smoothed line well below it. It now
+  takes the scale from the line it draws.
+- The copy screen's footer no longer leads with "Other 46%": it names the
+  types of file being copied.
 - **A preview could be confirmed hours later, and the copy trusted it**:
   confirming skips the second scan, and with it the check of what mirror
   mode deletes. Left on screen while another disk took the destination's

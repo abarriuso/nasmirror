@@ -169,18 +169,6 @@ export const JobView = memo(function JobView({
             <span>{speedUnit}</span>
           </p>
 
-          {ringDrawn && (
-            <div className="job-view__key">
-              <p>
-                <i className="key-ring" aria-hidden="true" />
-                Around the ring, the last minute. It runs clockwise up to the slot at twelve, which is now.
-              </p>
-              <p>
-                <i className="key-light" aria-hidden="true" />
-                The light inside is how much is copied.
-              </p>
-            </div>
-          )}
         </div>
 
         <RingGauge
@@ -220,7 +208,6 @@ export const JobView = memo(function JobView({
             <ChangeBreakdown
               planned={planned}
               copied={copied}
-              live={copying}
               currentFile={currentDeleted ? undefined : currentFile}
               title="Being copied"
             />
@@ -233,7 +220,6 @@ export const JobView = memo(function JobView({
       {/* Last, and stuck to the bottom: Stop stays in reach while the
           details scroll past. */}
       <footer className="job-view__foot">
-        <span className={`live-dot${copying ? '' : ' live-dot--idle'}`} aria-hidden="true" />
         {/* Robocopy names a file as it finishes it (or, with /MT, as it
             starts): "latest" fits both. */}
         <span className="job-view__file" title={currentFile || undefined}>
@@ -258,7 +244,8 @@ export const JobView = memo(function JobView({
 /** What the copy is made of, by data: "Photos 84% · Video 16%". */
 function KindsLine({ planned }: { planned: Breakdown }) {
   const total = planned.folders.bytes
-  const top = planned.kinds.slice(0, 3)
+  // Named kinds only: "Other 46%" says nothing about what is being copied.
+  const top = planned.kinds.filter((k) => k.kind !== 'other').slice(0, 3)
   return (
     <span className="kinds-line" aria-label="What is being copied, by type">
       {top.map((k) => (

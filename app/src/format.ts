@@ -35,7 +35,12 @@ export function formatEtaRange(secondsLow: number, secondsHigh: number): string 
   }
   const lo = fmt(secondsLow)
   const hi = fmt(secondsHigh)
-  return lo === hi ? lo : `${lo}–${hi}`
+  if (lo === hi) return lo
+  // One unit for both ends when they share it: "5–9 min", not "5 min–9 min".
+  const unit = / (min|h)$/.exec(lo)?.[0]
+  if (unit && hi.endsWith(unit) && !lo.includes(' h ') && !hi.includes(' h ') && !lo.startsWith('<'))
+    return `${lo.slice(0, -unit.length)}–${hi}`
+  return `${lo}–${hi}`
 }
 
 /**

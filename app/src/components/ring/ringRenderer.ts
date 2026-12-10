@@ -39,11 +39,11 @@ const LAG_MS = 800
 /** Values across the minute; the texture's width. */
 const COLUMNS = 256
 /**
- * A triangular window about 5 s wide smooths the minute into a shape you can
+ * A triangular window about 10 s wide smooths the minute into a shape you can
  * read: robocopy reports in bursts as files finish, and every burst left a
  * facet on the ring's top face.
  */
-const TAPS = 21
+const TAPS = 41
 const MIN_TOP_BYTES_PER_SEC = 1024 * 1024
 /** The fastest speed of the minute sits this far below the ring's tallest. */
 const HEADROOM = 1.15
@@ -187,6 +187,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
 
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   const raw = new Float32Array(COLUMNS + TAPS - 1)
+  const smooth = new Float32Array(COLUMNS)
   const data = new Uint8Array(COLUMNS)
 
   // The curve through the samples, built again only when they change.
@@ -245,13 +246,20 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     const end = nowMs - LAG_MS
     const start = end - WINDOW_MS
     const half = (TAPS - 1) / 2
-    let peak = 0
     for (let i = 0; i < raw.length; i++) {
       const t = start + ((i - half) * WINDOW_MS) / (COLUMNS - 1)
       // Before the copy began the ring lies flat: the minute fills in.
-      const v = t < firstMs || t > end ? 0 : Math.max(0, curveAt(curve, t).value)
-      raw[i] = v
-      if (i >= half && i < raw.length - half) peak = Math.max(peak, v)
+      raw[i] = t < firstMs || t > end ? 0 : Math.max(0, curveAt(curve, t).value)
+    }
+    // Scaled to the curve as drawn, not to the raw samples: robocopy reports
+    // in bursts (with /MT, many files finish at once), and a burst's peak is
+    // several times the smoothed level, which left the ring nearly flat.
+    let peak = 0
+    for (let i = 0; i < COLUMNS; i++) {
+      let sum = 0
+      for (let k = 0; k < TAPS; k++) sum += raw[i + k] * (1 - Math.abs(k - half) / (half + 1))
+      smooth[i] = sum / (half + 1)
+      peak = Math.max(peak, smooth[i])
     }
     // The scale eases to the minute's fastest, so the ring breathes rather than jumps.
     const wanted = Math.max(MIN_TOP_BYTES_PER_SEC, peak * HEADROOM)
@@ -261,12 +269,9 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     } else {
       top += (wanted - top) * ease(dt, SCALE_SMOOTH_SEC)
     }
-    for (let i = 0; i < COLUMNS; i++) {
-      let sum = 0
-      for (let k = 0; k < TAPS; k++) sum += raw[i + k] * (1 - Math.abs(k - half) / (half + 1))
-      data[i] = clamp(Math.round((sum / (half + 1) / top) * 255), 0, 255)
-    }
-    const now = curve.ts.length > 0 && end >= firstMs ? Math.max(0, curveAt(curve, end).value) : 0
+    for (let i = 0; i < COLUMNS; i++) data[i] = clamp(Math.round((smooth[i] / top) * 255), 0, 255)
+    // The slot's glow follows the drawn level at now, not the last burst.
+    const now = smooth[COLUMNS - 1]
     // A new job starts from nothing: no easing back down.
     progress = target < progress - 0.02 ? target : progress + (target - progress) * ease(dt, PROGRESS_SMOOTH_SEC)
 
@@ -351,7 +356,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   const onMove = (e: PointerEvent) => {
     if (!dragging) return
     cam.toYaw -= (e.clientX - lastX) * 0.006
-    cam.toPitch = clamp(cam.toPitch + (e.clientY - lastY) * 0.004, -0.25, 0.5)
+    cam.toPitch = clamp(cam.toPitch + (e.clientY - lastY) * 0.004, -0.25, 0.22)
     lastX = e.clientX
     lastY = e.clientY
   }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The app's mark: a folder (filled) and its mirror (outlined), with the
+       orange line the copy is drawn in. On the app's near-black. -->
+  <rect width="1024" height="1024" rx="208" fill="#0c0c0b"/>
+  <rect x="196" y="332" width="280" height="280" fill="#ece9e1"/>
+  <rect x="576" y="360" width="224" height="224" fill="none" stroke="#ece9e1" stroke-width="56"/>
+  <rect x="548" y="690" width="280" height="44" fill="#ff6a2b"/>
+</svg>
