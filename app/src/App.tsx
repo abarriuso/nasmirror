@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, onJobEvent } from './api'
 import type {
@@ -20,6 +20,8 @@ import { JobSteps, type JobStep, type ScanSnapshot, type StepEnd } from './compo
 import { ResultsPanel } from './components/ResultsPanel'
 import { HistoryPanel } from './components/HistoryPanel'
 import { ChangeBreakdown } from './components/ChangeBreakdown'
+import { ModeSwitch } from './components/ModeSwitch'
+import { useAdvanced } from './mode'
 import { hasFiles } from './breakdown'
 import { OUTCOME } from './outcomes'
 import { notifyFinished } from './notify'
@@ -135,6 +137,7 @@ export default function App() {
     items: number
   } | null>(null)
   const activeJobIdRef = useRef<string | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
   // Cancel pressed before startJob returned the job's id.
   const cancelRequestedRef = useRef(false)
 
@@ -537,30 +540,53 @@ export default function App() {
     }
   }
 
+  const goToList = () => {
+    // Runs may have finished or been deleted: the job rows show the latest.
+    refreshHistory()
+    setView({ kind: 'list' })
+  }
+  const section = view.kind === 'history' ? 'history' : 'jobs'
+  // A new screen fades in; the same screen with new numbers does not.
+  const screenKey = view.kind === 'preview' ? `preview-${view.jobId}` : view.kind
+  // Each screen opens at its top, not where the last one was scrolled to.
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 })
+  }, [screenKey])
+
   return (
     <div className="app-shell">
       <header className="app-header">
-        <span className="app-header__brand">NASMirror</span>
-        <span className="app-header__tag">mirror folders to NAS and drives</span>
-        <button
-          className="link-btn app-header__logs"
-          disabled={busy}
-          onClick={() => setView({ kind: 'history' })}
-        >
-          History
-        </button>
+        <span className="brand">
+          <i aria-hidden="true" />
+          <i aria-hidden="true" />
+          NASMirror
+        </span>
+        <nav className="app-nav" aria-label="Sections">
+          <button
+            type="button"
+            className="app-nav__link"
+            aria-current={section === 'jobs' ? 'page' : undefined}
+            disabled={busy}
+            onClick={goToList}
+          >
+            Jobs
+          </button>
+          <button
+            type="button"
+            className="app-nav__link"
+            aria-current={section === 'history' ? 'page' : undefined}
+            disabled={busy}
+            onClick={() => setView({ kind: 'history' })}
+          >
+            History
+          </button>
+        </nav>
+        <ModeSwitch />
       </header>
 
-      <main className="app-main">
-        {view.kind === 'history' && (
-          <HistoryPanel
-            onClose={() => {
-              // Entries may have been deleted: the job cards show the latest.
-              refreshHistory()
-              setView({ kind: 'list' })
-            }}
-          />
-        )}
+      <main ref={mainRef} className={`app-main app-main--${view.kind}`}>
+        <div className="screen" key={screenKey}>
+        {view.kind === 'history' && <HistoryPanel onClose={goToList} />}
 
         {view.kind === 'list' && (
           <ProfileList
@@ -585,8 +611,10 @@ export default function App() {
 
         {view.kind === 'analyzing' && (
           <div className="preview-panel">
-            <h2>{view.profile.name}</h2>
+            <p className="eyebrow">Before copying</p>
+            <h1 className="headline">{view.profile.name}</h1>
             <Route source={view.profile.source} destination={view.profile.destination} />
+            <div className="scanbar" aria-hidden="true" />
             <JobSteps steps={job.steps} scan={job.scan} source={view.profile.source} />
             {hasFiles(job.planned) && (
               <ChangeBreakdown planned={job.planned} live={job.phase === 'scanning'} title="Found to copy so far" />
@@ -609,6 +637,7 @@ export default function App() {
         {view.kind === 'preview' && (
           <PreviewPanel
             key={view.jobId}
+            name={view.profile.name}
             scan={view.scan}
             warning={view.warning}
             source={view.profile.source}
@@ -629,6 +658,9 @@ export default function App() {
 
         {view.kind === 'job' && (
           <JobView
+            name={view.profile.name}
+            source={view.profile.source}
+            destination={view.profile.destination}
             phase={job.phase}
             bytesDone={job.bytesDone}
             bytesTotal={job.bytesTotal}
@@ -643,7 +675,6 @@ export default function App() {
             planned={job.planned}
             copied={job.copied}
             steps={job.steps}
-            source={view.profile.source}
             stopping={cancelling}
             onCancel={cancelJob}
           />
@@ -656,10 +687,11 @@ export default function App() {
             steps={job.steps}
             planned={job.planned}
             copied={job.copied}
-            onClose={() => setView({ kind: 'list' })}
+            onClose={goToList}
             onOpenLogDir={() => api.openLogDir()}
           />
         )}
+        </div>
       </main>
     </div>
   )
@@ -707,10 +739,13 @@ function ProfileList({
 
   return (
     <div className="profile-list">
-      <div className="profile-list__toolbar">
-        <h1>Sync jobs</h1>
+      <div className="screen-head">
+        <h1 className="headline">
+          Jobs
+          {!loading && profiles.length > 0 && <span className="headline__count">{profiles.length}</span>}
+        </h1>
         <button className="primary" onClick={onNew}>
-          + New job
+          New job
         </button>
       </div>
       {/* Placeholder cards while profiles load from disk, so the "no saved
@@ -723,23 +758,28 @@ function ProfileList({
         </div>
       )}
       {!loading && profiles.length === 0 && (
-        <p className="profile-list__empty">
-          No saved jobs yet. Create one with the button above.
-        </p>
+        <div className="empty">
+          <p className="empty__title">Nothing to copy yet.</p>
+          <p className="empty__text">
+            A job copies one folder to another: to a NAS, a USB drive or another disk. Make one with
+            New job; it is checked and shown to you before anything is copied.
+          </p>
+        </div>
       )}
       <ul className="profile-cards" role="list">
-        {profiles.map((p) => (
-          <li key={p.id} className="profile-card">
+        {profiles.map((p, i) => (
+          <li key={p.id} className="profile-card" style={{ '--i': i } as CSSProperties}>
+            <span className="profile-card__index" aria-hidden="true">
+              {String(i + 1).padStart(2, '0')}
+            </span>
             <div className="profile-card__main">
               <strong>{p.name}</strong>
               {/* One line each: on a single line a long source pushed the
                   destination out of sight. */}
-              <span className="profile-card__paths" title={p.source}>
-                {p.source}
+              <span className="profile-card__paths" title={`${p.source} → ${p.destination}`}>
+                {p.source} <span className="profile-card__arrow">→</span> {p.destination}
               </span>
-              <span className="profile-card__paths" title={p.destination}>
-                → {p.destination}
-              </span>
+              <div className="profile-card__meta">
               <div className="profile-card__badges">
                 {/* Restic ignores the copy mode. */}
                 {p.engine === 'robocopy' && (
@@ -752,6 +792,7 @@ function ProfileList({
                 </span>
               </div>
               <LastRun entry={lastRunOf(p, history)} />
+              </div>
             </div>
             <div className="profile-card__actions">
               {runningPasswordFor?.id === p.id ? (
@@ -785,7 +826,7 @@ function ProfileList({
                 </>
               ) : (
                 <button
-                  className="primary"
+                  className="go"
                   disabled={busy}
                   onClick={() => {
                     if (p.credentials || p.engine === 'restic') {
@@ -795,11 +836,13 @@ function ProfileList({
                     }
                   }}
                 >
-                  Start
+                  Start <span aria-hidden="true">→</span>
                 </button>
               )}
-              <button onClick={() => onEdit(p)}>Edit</button>
-              <button className="danger" onClick={() => onDelete(p)}>
+              <button className="quiet" onClick={() => onEdit(p)}>
+                Edit
+              </button>
+              <button className="quiet quiet--danger" onClick={() => onDelete(p)}>
                 Delete
               </button>
             </div>
@@ -841,11 +884,14 @@ function LastRun({ entry }: { entry: HistoryEntry | undefined }) {
 function Route({ source, destination }: { source: string; destination: string }) {
   return (
     <div className="preview-panel__route">
-      <code className="preview-panel__path">{source}</code>
-      <span className="preview-panel__arrow" aria-label="to">
-        →
-      </span>
-      <code className="preview-panel__path">{destination}</code>
+      <div>
+        <span className="preview-panel__label">From</span>
+        <code className="preview-panel__path">{source}</code>
+      </div>
+      <div>
+        <span className="preview-panel__label">To</span>
+        <code className="preview-panel__path">{destination}</code>
+      </div>
     </div>
   )
 }
@@ -862,6 +908,7 @@ function folderName(path: string): string {
 }
 
 function PreviewPanel({
+  name,
   scan,
   warning,
   source,
@@ -878,6 +925,7 @@ function PreviewPanel({
   onConfirm,
   onUseDestination,
 }: {
+  name: string
   scan: ScanTotals
   warning: string | null
   source: string
@@ -902,6 +950,7 @@ function PreviewPanel({
   onUseDestination: (destination: string) => void
 }) {
   const [understood, setUnderstood] = useState(false)
+  const advanced = useAdvanced()
   const filesToDelete = mirror ? scan.files_to_delete : 0
   const scanStep = steps.find((s) => s.phase === 'scanning')
   // The destination already holds a folder named like the source, and mirror
@@ -916,22 +965,24 @@ function PreviewPanel({
   const unlistedBytes = Math.max(0, scan.bytes_to_delete - deletions.reduce((sum, g) => sum + g.bytes, 0))
   return (
     <div className="preview-panel">
-      <h2>Before copying</h2>
+      <p className="eyebrow">{name} · before copying</p>
       {notice && (
         <p className="preview-panel__notice" role="status">
           {notice}
         </p>
       )}
-      <p>
-        <strong>{plural(scan.files_to_copy, 'file')}</strong> will be copied (
-        {formatBytes(scan.bytes_to_copy)})
-        {scan.dirs_to_create > 0 && (
+      <h1 className="headline">
+        {formatCount(scan.files_to_copy)} <span className="headline__unit">{scan.files_to_copy === 1 ? 'file' : 'files'} to copy</span>
+      </h1>
+      <p className="headline-sub">
+        {formatBytes(scan.bytes_to_copy)}
+        {scan.dirs_to_create > 0 && <> · {plural(scan.dirs_to_create, 'new folder')}</>}
+        {filesToDelete > 0 && (
           <>
             {' '}
-            and <strong>{plural(scan.dirs_to_create, 'new folder')}</strong> created
+            · <span className="headline-sub__warn">{plural(filesToDelete, 'item', 'items')} to delete</span>
           </>
         )}
-        :
       </p>
       <Route source={source} destination={destination} />
       {hasFiles(breakdown) && <ChangeBreakdown planned={breakdown} title="What will be copied" />}
@@ -1005,10 +1056,12 @@ function PreviewPanel({
           {formatElapsed(scanStep.endedMs - scanStep.startedMs)}. Nothing has been copied yet.
         </p>
       )}
-      <details className="details">
-        <summary>How this was worked out</summary>
-        <JobSteps steps={steps} scan={scanSnapshot} source={source} />
-      </details>
+      {advanced && (
+        <details className="details">
+          <summary>How this was worked out</summary>
+          <JobSteps steps={steps} scan={scanSnapshot} source={source} />
+        </details>
+      )}
       <div className="form-actions">
         <button onClick={onCancel}>Cancel</button>
         <button

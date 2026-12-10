@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   copyProgress,
   formatBytes,
+  formatBytesOf,
   formatCount,
   formatDuration,
   formatElapsed,
@@ -16,6 +17,7 @@ import {
   plural,
   relativePath,
   secondsLeft,
+  splitSpeed,
 } from './format'
 
 describe('formatWhen', () => {
@@ -265,5 +267,19 @@ describe('isValidMac', () => {
     expect(isValidMac('')).toBe(false)
     expect(isValidMac('AA:BB:CC')).toBe(false)
     expect(isValidMac('AA:BB:CC:DD:EE:GG')).toBe(false)
+  })
+})
+
+describe('sizes set side by side', () => {
+  it('gives the part in the unit of the whole', () => {
+    const GB = 1024 ** 3
+    expect(formatBytesOf(6.5 * GB, 19.9 * GB)).toEqual(['6.5', '19.9 GB'])
+    expect(formatBytesOf(4 * GB, 6.2 * GB)).toEqual(['4.00', '6.20 GB'])
+    expect(formatBytesOf(300 * 1024 ** 2, 2 * GB)).toEqual(['0.29', '2.00 GB'])
+    expect(formatBytesOf(0, 0)).toEqual(['0', '0 B'])
+  })
+  it('splits a speed from its unit', () => {
+    expect(splitSpeed(102.7 * 1024 ** 2)).toEqual(['102.7', 'MB/s'])
+    expect(splitSpeed(0)).toEqual(['0', 'B/s'])
   })
 })

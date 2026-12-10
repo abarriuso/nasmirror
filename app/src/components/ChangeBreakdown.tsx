@@ -14,6 +14,7 @@ import {
 } from '../breakdown'
 import { formatBytes, formatCount, plural } from '../format'
 import { useFlip } from '../motion'
+import { useAdvanced } from '../mode'
 import { AnimatedNumber } from './AnimatedNumber'
 
 type Tab = 'kinds' | 'folders' | 'sizes'
@@ -44,7 +45,9 @@ const formatPct = (n: number) => `${n < 10 && n > 0 ? n.toFixed(1) : Math.round(
  * the track, what is done as the fill.
  */
 export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, live, currentFile, title }: Props) {
-  const [tab, setTab] = useState<Tab>('kinds')
+  const advanced = useAdvanced()
+  const [chosen, setTab] = useState<Tab>('kinds')
+  const tab = advanced ? chosen : 'kinds'
   const selected = TABS.findIndex((t) => t.id === tab)
   return (
     <section className="breakdown" aria-label={title}>
@@ -58,6 +61,7 @@ export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, 
             </span>
           )}
         </h3>
+        {advanced && (
         <div
           className="segmented"
           role="tablist"
@@ -78,6 +82,7 @@ export const ChangeBreakdown = memo(function ChangeBreakdown({ planned, copied, 
             </button>
           ))}
         </div>
+        )}
       </header>
       <div className="breakdown__body" role="tabpanel" aria-label={TABS[selected].label}>
         {tab === 'kinds' && <KindsView planned={planned} copied={copied} currentFile={currentFile} />}

@@ -1,23 +1,32 @@
 import { memo } from 'react'
 import { useNow } from '../useNow'
+import { useAdvanced } from '../mode'
 import type { Breakdown, JobPhase } from '../types'
 import { PHASE_LABEL } from '../phases'
 import { SpeedChart, type SpeedSample } from './SpeedChart'
+import { RingGauge } from './RingGauge'
+import { webglAvailable } from './ring/ringRenderer'
 import { JobSteps, type JobStep } from './JobSteps'
 import { ChangeBreakdown } from './ChangeBreakdown'
-import { hasFiles } from '../breakdown'
+import { KIND, hasFiles, share } from '../breakdown'
 import {
   copyProgress,
   formatBytes,
+  formatBytesOf,
   formatCount,
   formatElapsed,
   formatEtaRange,
   formatSpeed,
   relativePath,
   secondsLeft,
+  splitSpeed,
 } from '../format'
 
 interface Props {
+  /** The job's name, and where it copies from and to. */
+  name: string
+  source: string
+  destination: string
   phase: JobPhase
   bytesDone: number
   bytesTotal: number
@@ -37,8 +46,6 @@ interface Props {
   copied: Breakdown | null
   /** What the job has done so far (connecting, copying...), with details. */
   steps: JobStep[]
-  /** The job's source, to show the latest file from there on. */
-  source: string
   /** Stop was confirmed and robocopy is being ended. */
   stopping: boolean
   onCancel: () => void
@@ -56,7 +63,21 @@ function recentAvgSpeed(samples: SpeedSample[], windowMs: number): number {
   return pool.reduce((a, b) => a + b.bytesPerSec, 0) / pool.length
 }
 
+/** The last part of a path: the file's own name. */
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path
+}
+
+/**
+ * The copy in progress. The ring on the right is the last minute of speed,
+ * with a line of light for how far it has got; the numbers on the left say
+ * the same in words. Advanced adds the machinery underneath: every count,
+ * files per second, the folders and sizes, and the steps with their commands.
+ */
 export const JobView = memo(function JobView({
+  name,
+  source,
+  destination,
   phase,
   bytesDone,
   bytesTotal,
@@ -71,104 +92,179 @@ export const JobView = memo(function JobView({
   planned,
   copied,
   steps,
-  source,
   stopping,
   onCancel,
 }: Props) {
+  const advanced = useAdvanced()
   const startedMs = steps[0]?.startedMs
   const now = useNow(true, 1000)
+  const copying = phase === 'copying'
   // Bytes, files and deletions together: a run that is deleting, or copying
   // small files, moves few bytes but is still getting on.
-  const pct =
-    copyProgress(bytesDone, bytesTotal, filesDone, filesTotal, itemsDeleted, itemsToDelete) * 100
+  const progress = copyProgress(bytesDone, bytesTotal, filesDone, filesTotal, itemsDeleted, itemsToDelete)
+  const pct = Math.floor(progress * 100)
   const speed10s = recentAvgSpeed(samples, 10_000)
+  const [speedValue, speedUnit] = splitSpeed(speed10s)
+  const [doneText, totalText] = formatBytesOf(bytesDone, bytesTotal)
   // From the pace of files and bytes together, over the last 10 s and 60 s:
   // estimated from bytes alone, a run of small files once read "313 h left".
   const etas = [secondsLeft(samples, 10_000), secondsLeft(samples, 60_000)].filter((s) => s > 0)
   // The first seconds are still no basis for an estimate.
   const copyingForMs = samples.length > 1 ? samples[samples.length - 1].tMs - samples[0].tMs : 0
-  const showEta = phase === 'copying' && copyingForMs >= ETA_AFTER_MS && etas.length > 0
+  const showEta = copying && copyingForMs >= ETA_AFTER_MS && etas.length > 0
+  const eta = showEta ? formatEtaRange(Math.min(...etas), Math.max(...etas)) : null
+  const elapsed = startedMs !== undefined ? formatElapsed(now - startedMs) : null
+  // The ring has its own 2D twin underneath in advanced mode; without WebGL
+  // the 2D chart takes the ring's place instead.
+  const ringDrawn = webglAvailable()
 
   return (
     <div className="job-view">
-      <div className="job-view__hero">
-        <div className="job-view__pct">{phase === 'copying' ? `${pct.toFixed(0)}%` : PHASE_LABEL[phase]}</div>
-        <div className="job-view__meta">
-          {phase === 'copying' && (
-            <div className="job-view__phase">
-              {currentFile && currentDeleted ? 'Deleting what is not in the source…' : PHASE_LABEL[phase]}
+      <div className="job-view__stage">
+        <div className="job-view__read">
+          <h1 className="job-view__name">{name}</h1>
+          <p className="job-view__route" title={`${source} → ${destination}`}>
+            {source} <span aria-hidden="true">→</span>
+            <span className="sr-only">to</span> {destination}
+          </p>
+
+          <div
+            className={`job-view__pct${copying ? '' : ' job-view__pct--waiting'}`}
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Copy progress"
+          >
+            {pct}
+            <span>%</span>
+          </div>
+
+          {copying ? (
+            <p className="job-view__line">
+              <b>{doneText}</b> of {totalText}
+              {eta && (
+                <>
+                  {' '}
+                  · {eta.startsWith('less') ? '' : 'about '}
+                  <b>{eta}</b> left
+                </>
+              )}
+              {!eta && elapsed && <> · {elapsed} so far</>}
+              {itemsToDelete > 0 && (
+                <>
+                  {' '}
+                  · {formatCount(itemsDeleted)} of {formatCount(itemsToDelete)} deleted
+                </>
+              )}
+            </p>
+          ) : (
+            <p className="job-view__line job-view__line--phase" aria-live="polite">
+              {PHASE_LABEL[phase]}
+            </p>
+          )}
+
+          <p className="job-view__speed" aria-label={`Speed ${formatSpeed(speed10s)}`}>
+            <b>{copying ? speedValue : '—'}</b>
+            <span>{speedUnit}</span>
+          </p>
+
+          {ringDrawn && (
+            <div className="job-view__key">
+              <p>
+                <i className="key-ring" aria-hidden="true" />
+                Around the ring, the last minute. It runs clockwise up to the slot at twelve, which is now.
+              </p>
+              <p>
+                <i className="key-light" aria-hidden="true" />
+                The light inside is how much is copied.
+              </p>
             </div>
           )}
-          <div className="job-view__eta">
-            {startedMs !== undefined && <>{formatElapsed(now - startedMs)} elapsed</>}
-            {showEta && <> · {formatEtaRange(Math.min(...etas), Math.max(...etas))} left</>}
+        </div>
+
+        <RingGauge samples={samples} progress={copying ? progress : 0} fallback={<SpeedChart samples={samples} />} />
+      </div>
+
+
+      {advanced && (
+        <section className="job-view__more" aria-label="Details">
+          <div className="job-view__stats" aria-live="polite">
+            <Stat label="Transferred" value={formatBytes(bytesDone)} />
+            <Stat label="Total" value={formatBytes(bytesTotal)} />
+            <Stat label="Speed, last 10 s" value={formatSpeed(speed10s)} />
+            <Stat label="Files" value={`${formatCount(filesDone)} / ${formatCount(filesTotal)}`} />
+            {itemsToDelete > 0 && (
+              <Stat
+                label={`Deleted (${formatBytes(bytesDeleted)})`}
+                value={`${formatCount(itemsDeleted)} / ${formatCount(itemsToDelete)}`}
+              />
+            )}
+            {elapsed && <Stat label="Elapsed" value={elapsed} />}
           </div>
-        </div>
-      </div>
 
-      <div
-        className="progress-track"
-        role="progressbar"
-        aria-valuenow={Math.round(pct)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label="Copy progress"
-      >
-        <div
-          className="progress-fill"
-          style={{ width: `${phase === 'copying' ? pct : 0}%` }}
-        />
-      </div>
-      {/* Robocopy names a file as it finishes it (or, with /MT, as it
-          starts): "latest" fits both. */}
-      {currentFile && (
-        <div className="job-view__current-file" title={currentFile}>
-          {currentDeleted ? 'Deleted: ' : 'Latest: '}
-          {currentDeleted ? currentFile : relativePath(source, currentFile)}
-        </div>
+          {ringDrawn && <SpeedChart samples={samples} />}
+
+          {hasFiles(planned) && (
+            <ChangeBreakdown
+              planned={planned}
+              copied={copied}
+              live={copying}
+              currentFile={currentDeleted ? undefined : currentFile}
+              title="Being copied"
+            />
+          )}
+
+          <JobSteps steps={steps} scan={null} source={source} />
+        </section>
       )}
 
-      <div className="job-view__stats" aria-live="polite">
-        <Stat label="Transferred" value={formatBytes(bytesDone)} />
-        <Stat label="Total" value={formatBytes(bytesTotal)} />
-        <Stat label="Current speed" value={formatSpeed(speed10s)} />
-        <Stat label="Files" value={`${formatCount(filesDone)} / ${formatCount(filesTotal)}`} />
-        {itemsToDelete > 0 && (
-          <Stat
-            label={`Deleted (${formatBytes(bytesDeleted)})`}
-            value={`${formatCount(itemsDeleted)} / ${formatCount(itemsToDelete)}`}
-          />
-        )}
-      </div>
-
-      <SpeedChart samples={samples} />
-
-      {hasFiles(planned) && (
-        <ChangeBreakdown
-          planned={planned}
-          copied={copied}
-          live={phase === 'copying'}
-          currentFile={currentDeleted ? undefined : currentFile}
-          title="Being copied"
-        />
-      )}
-
-      <JobSteps steps={steps} scan={null} source={source} />
-
-      <div className="job-view__actions">
-        <button type="button" className="danger" disabled={stopping} onClick={onCancel}>
+      {/* Last, and stuck to the bottom: Stop stays in reach while the
+          details scroll past. */}
+      <footer className="job-view__foot">
+        <span className={`live-dot${copying ? '' : ' live-dot--idle'}`} aria-hidden="true" />
+        {/* Robocopy names a file as it finishes it (or, with /MT, as it
+            starts): "latest" fits both. */}
+        <span className="job-view__file" title={currentFile || undefined}>
+          {currentFile ? (
+            <>
+              {currentDeleted ? 'Deleted ' : 'Copying '}
+              <em>{advanced && !currentDeleted ? relativePath(source, currentFile) : baseName(currentFile)}</em>
+            </>
+          ) : (
+            PHASE_LABEL[phase]
+          )}
+        </span>
+        {hasFiles(planned) && <KindsLine planned={planned} />}
+        <button type="button" className="job-view__stop" disabled={stopping} onClick={onCancel}>
           {stopping ? 'Stopping…' : 'Stop'}
         </button>
-      </div>
+      </footer>
     </div>
   )
 })
 
+/** What the copy is made of, by data: "Photos 84% · Video 16%". */
+function KindsLine({ planned }: { planned: Breakdown }) {
+  const total = planned.folders.bytes
+  const top = planned.kinds.slice(0, 3)
+  return (
+    <span className="kinds-line" aria-label="What is being copied, by type">
+      {top.map((k) => (
+        <span key={k.kind} className="kinds-line__item">
+          <i style={{ background: KIND[k.kind].color }} aria-hidden="true" />
+          {KIND[k.kind].short} {Math.round(share(k.bytes, total) * 100)}%
+        </span>
+      ))}
+    </span>
+  )
+}
+
 const Stat = memo(function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="stat-tile">
-      <span className="stat-tile__label">{label}</span>
-      <span className="stat-tile__value">{value}</span>
+    <div className="stat">
+      <span className="stat__label">{label}</span>
+      <span className="stat__value">{value}</span>
     </div>
   )
 })
