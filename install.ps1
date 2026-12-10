@@ -3,7 +3,8 @@
 #   irm https://raw.githubusercontent.com/abarriuso/nasmirror/main/install.ps1 | iex
 #
 # Downloads the NSIS installer from the latest GitHub release, installs it for
-# the current user (no admin needed) and adds nasmirror.exe to the user PATH.
+# the current user (an administrator account still gets a Windows prompt) and
+# adds nasmirror.exe to the user PATH.
 
 $ErrorActionPreference = 'Stop'
 $Repo = 'abarriuso/nasmirror'
@@ -27,7 +28,7 @@ Write-Host "Downloading $($asset.name) ($($release.tag_name))..."
 Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $setup -UseBasicParsing
 
 Write-Host 'Installing...'
-$proc = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+$proc = Start-Process -FilePath $setup -ArgumentList '/S', '/CURRENTUSER' -Wait -PassThru
 Remove-Item $setup -Force -ErrorAction SilentlyContinue
 if ($proc.ExitCode -ne 0) {
     Write-Error "The installer exited with code $($proc.ExitCode)."

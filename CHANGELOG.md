@@ -33,6 +33,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An advanced option to copy what folder links point to (see below).
 
 ### Changed
+- **The installer asks who gets NASMirror**: anyone who uses the computer
+  (in `Program Files`, with a shortcut for every account) or only you (in your
+  user folder, as before). An administrator account gets a Windows prompt; any
+  account can still install it for itself. The installer is in English and
+  Spanish, following Windows. The
+  README now explains installing as download and double-click, with the
+  PowerShell one-liner kept for terminal users.
+- The README explains, for anyone, that NASMirror is a window on tools made by
+  others (robocopy, SMB, Wake-on-LAN, Task Scheduler and restic), what each one
+  does, and who makes it, with credits.
 - **Folder links are skipped** (robocopy `/XJD`): junctions and directory
   symbolic links are no longer followed. Followed, they looped in user
   profiles ("Application Data" inside itself) and failed the run on links
