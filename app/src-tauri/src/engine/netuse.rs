@@ -8,8 +8,9 @@
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::WIN32_ERROR;
 use windows::Win32::NetworkManagement::WNet::{
-    WNetAddConnection2W, WNetCancelConnection2W, WNetCloseEnum, WNetEnumResourceW, WNetOpenEnumW,
-    NETRESOURCEW, NET_CONNECT_FLAGS, RESOURCETYPE_DISK, RESOURCE_CONNECTED, WNET_OPEN_ENUM_USAGE,
+    WNetAddConnection2W, WNetCancelConnection2W, WNetCloseEnum, WNetEnumResourceW,
+    WNetOpenEnumW, NET_CONNECT_FLAGS, NETRESOURCEW, RESOURCETYPE_DISK, RESOURCE_CONNECTED,
+    WNET_OPEN_ENUM_USAGE,
 };
 
 fn to_wide(s: &str) -> Vec<u16> {

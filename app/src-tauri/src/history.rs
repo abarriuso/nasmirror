@@ -38,10 +38,7 @@ pub struct HistoryEntry {
 /// Records a real run. Dry runs are not recorded: they copy nothing and would
 /// only add noise to the history.
 pub fn record(log_path: &Path, profile: &Profile, result: &JobResult) {
-    let Some(stem) = log_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-    else {
+    let Some(stem) = log_path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
         return;
     };
     let (files_copied, bytes_copied) = match &result.summary {
@@ -162,8 +159,7 @@ fn entry_file(log_dir: &Path, id: &str, ext: &str) -> Result<PathBuf, String> {
 /// Returns the log contents of a run.
 pub fn read_log(log_dir: &Path, id: &str) -> Result<String, String> {
     let path = entry_file(log_dir, id, "log")?;
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("could not read the log: {e}"))?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read the log: {e}"))?;
     // Logs of large copies can be tens of MB; the detail view only needs the
     // tail, which holds the summary.
     const MAX_CHARS: usize = 200_000;
@@ -222,14 +218,7 @@ mod tests {
     fn read_log_rejects_ids_that_escape_the_log_dir() {
         let dir = std::env::temp_dir().join(format!("nasmirror-hist-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        for id in [
-            r"..\..\profiles",
-            r"C:\Windows\win",
-            "..",
-            ".",
-            "",
-            "sub/other",
-        ] {
+        for id in [r"..\..\profiles", r"C:\Windows\win", "..", ".", "", "sub/other"] {
             assert!(read_log(&dir, id).is_err(), "should reject {id:?}");
             assert!(delete(&dir, id).is_err(), "should reject {id:?}");
         }

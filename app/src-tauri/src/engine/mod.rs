@@ -337,9 +337,7 @@ pub fn preview_problem(
              its letter now"
                 .into(),
         ),
-        (Some(_), None) => {
-            Some("the destination drive the preview analysed is no longer there".into())
-        }
+        (Some(_), None) => Some("the destination drive the preview analysed is no longer there".into()),
         _ => None,
     }
 }
@@ -370,15 +368,7 @@ pub fn local_volume_serial(path: &str) -> Option<u32> {
         if GetDriveTypeW(PCWSTR(root.as_ptr())) == DRIVE_REMOTE {
             return None;
         }
-        GetVolumeInformationW(
-            PCWSTR(root.as_ptr()),
-            None,
-            Some(&mut serial),
-            None,
-            None,
-            None,
-        )
-        .ok()?;
+        GetVolumeInformationW(PCWSTR(root.as_ptr()), None, Some(&mut serial), None, None, None).ok()?;
     }
     Some(serial)
 }
@@ -521,10 +511,7 @@ pub async fn run_job(
         phase(
             JobPhase::WakingTarget,
             if host.is_empty() {
-                format!(
-                    "magic packet to {}; no host to check, so a fixed 12 s wait",
-                    wol.mac
-                )
+                format!("magic packet to {}; no host to check, so a fixed 12 s wait", wol.mac)
             } else {
                 format!(
                     "magic packet to {}, then up to {} s for {host} to answer on port 445 (SMB)",
@@ -532,9 +519,7 @@ pub async fn run_job(
                 )
             },
         );
-        if let Err(e) =
-            wol::wake_and_wait(&wol.mac, &host, wol.timeout_secs, ctx.cancel.clone()).await
-        {
+        if let Err(e) = wol::wake_and_wait(&wol.mac, &host, wol.timeout_secs, ctx.cancel.clone()).await {
             let outcome = if matches!(e, wol::WolError::Cancelled) {
                 Outcome::Cancelled
             } else {
@@ -1224,10 +1209,7 @@ async fn run_restic_job(
     });
     let mut log_file = match std::fs::File::create(log_path).map(std::io::BufWriter::new) {
         Ok(f) => f,
-        Err(e) => fail!(
-            Outcome::Failed,
-            format!("could not create the log file: {e}")
-        ),
+        Err(e) => fail!(Outcome::Failed, format!("could not create the log file: {e}")),
     };
     let _ = writeln!(
         log_file,
@@ -1314,11 +1296,7 @@ async fn run_restic_job(
             elapsed_secs: start.elapsed().as_secs_f64(),
         };
     }
-    let last_stderr = stderr_tail
-        .iter()
-        .rev()
-        .map(|l| l.trim())
-        .find(|l| !l.is_empty());
+    let last_stderr = stderr_tail.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty());
     let exit = restic::classify_backup_exit(status.code());
     if exit == restic::BackupExit::Failed {
         return JobResult {
@@ -1336,12 +1314,8 @@ async fn run_restic_job(
     let incomplete = exit == restic::BackupExit::Incomplete;
     let (mut outcome, mut warning) = if incomplete {
         let warning = match last_stderr {
-            Some(last) => {
-                format!("some files could not be read, so the snapshot is incomplete: {last}")
-            }
-            None => {
-                "some files could not be read, so the snapshot is incomplete (see the log)".into()
-            }
+            Some(last) => format!("some files could not be read, so the snapshot is incomplete: {last}"),
+            None => "some files could not be read, so the snapshot is incomplete (see the log)".into(),
         };
         (Outcome::CompletedWithErrors, Some(warning))
     } else {
@@ -1356,10 +1330,7 @@ async fn run_restic_job(
         // Retention keeps the newest snapshot of each day, week and month, so
         // an incomplete one could push out a complete one: wait for a
         // complete run.
-        let _ = writeln!(
-            log_file,
-            "[forget --prune skipped: the snapshot is incomplete]"
-        );
+        let _ = writeln!(log_file, "[forget --prune skipped: the snapshot is incomplete]");
     } else if !dry_run {
         if let Err(e) = restic::forget_and_prune(
             &repo,
@@ -1407,10 +1378,7 @@ mod tests {
             share_root(r"\\nas\backup\photos").as_deref(),
             Some(r"\\nas\backup")
         );
-        assert_eq!(
-            share_root(r"\\nas\backup").as_deref(),
-            Some(r"\\nas\backup")
-        );
+        assert_eq!(share_root(r"\\nas\backup").as_deref(), Some(r"\\nas\backup"));
         assert_eq!(share_root(r"\\nas"), None);
         assert_eq!(share_root(r"D:\backups"), None);
     }
@@ -1419,17 +1387,9 @@ mod tests {
     fn share_root_accepts_every_network_spelling() {
         // Whatever `is_network_path` accepts must yield a share, or a job with
         // credentials would skip the connection.
-        for path in [
-            "//nas/backup/photos",
-            r"  \\nas\backup\photos ",
-            r"\\nas/backup",
-        ] {
+        for path in ["//nas/backup/photos", r"  \\nas\backup\photos ", r"\\nas/backup"] {
             assert!(is_network_path(path), "{path:?}");
-            assert_eq!(
-                share_root(path).as_deref(),
-                Some(r"\\nas\backup"),
-                "{path:?}"
-            );
+            assert_eq!(share_root(path).as_deref(), Some(r"\\nas\backup"), "{path:?}");
         }
         assert_eq!(share_root("C:/data"), None);
     }
@@ -1446,19 +1406,10 @@ mod tests {
             }))
             .unwrap()
         };
-        assert_eq!(
-            wol_host_guess(&profile(r"C:\data", r"\\nas\backup\data")),
-            "nas"
-        );
+        assert_eq!(wol_host_guess(&profile(r"C:\data", r"\\nas\backup\data")), "nas");
         // A NAS backed up to a local drive: the source is what needs waking.
-        assert_eq!(
-            wol_host_guess(&profile(r"\\nas\photos", r"E:\photos")),
-            "nas"
-        );
-        assert_eq!(
-            wol_host_guess(&profile("//nas2/photos", r"E:\photos")),
-            "nas2"
-        );
+        assert_eq!(wol_host_guess(&profile(r"\\nas\photos", r"E:\photos")), "nas");
+        assert_eq!(wol_host_guess(&profile("//nas2/photos", r"E:\photos")), "nas2");
         assert_eq!(wol_host_guess(&profile(r"C:\data", r"E:\data")), "");
     }
 
@@ -1603,16 +1554,11 @@ mod tests {
         // One file missing is not a failed copy: the rest is in it.
         assert_eq!(result.outcome, Outcome::CompletedWithErrors);
         assert!(base.join("dest").join("ok.txt").exists());
-        assert!(
-            result.has_log,
-            "the log is where robocopy explains the failure"
-        );
+        assert!(result.has_log, "the log is where robocopy explains the failure");
         let error = result.error.unwrap_or_default();
         assert!(error.contains("locked.txt"), "{error}");
         match result.summary {
-            Some(EngineSummary::Robocopy(s)) => {
-                assert_eq!((s.files_copied, s.files_failed), (1, 1))
-            }
+            Some(EngineSummary::Robocopy(s)) => assert_eq!((s.files_copied, s.files_failed), (1, 1)),
             other => panic!("expected a robocopy summary, got {other:?}"),
         }
         // The progress counts ok.txt only: not the failed file, nor its retry.
@@ -1676,13 +1622,8 @@ mod tests {
         assert!(reason.contains(r"\\nas\copy\Photos"), "{reason}");
 
         // Any deletion at the root of a share or a drive.
-        let reason = deletion_guard(
-            r"C:\data",
-            r"\\nas\share",
-            &deleting(3, 10),
-            &[group("x.txt", false, 1, 10)],
-        )
-        .expect("must ask");
+        let reason = deletion_guard(r"C:\data", r"\\nas\share", &deleting(3, 10), &[group("x.txt", false, 1, 10)])
+            .expect("must ask");
         assert!(reason.contains("root of"), "{reason}");
         assert!(deletion_guard(r"C:\data", r"E:\", &deleting(1, 1), &[]).is_some());
 
@@ -1691,14 +1632,8 @@ mod tests {
         assert!(deletion_guard(r"C:\data", r"E:\copy", &deleting(1, 2 << 30), &[]).is_some());
 
         // Routine: a few files removed from the source since the last run.
-        assert_eq!(
-            deletion_guard(r"C:\data", r"E:\copy", &deleting(12, 1 << 20), &[]),
-            None
-        );
-        assert_eq!(
-            deletion_guard(r"C:\data", r"\\nas\share\copy", &deleting(0, 0), &[]),
-            None
-        );
+        assert_eq!(deletion_guard(r"C:\data", r"E:\copy", &deleting(12, 1 << 20), &[]), None);
+        assert_eq!(deletion_guard(r"C:\data", r"\\nas\share\copy", &deleting(0, 0), &[]), None);
     }
 
     /// An unattended run (no preview) refuses deletions that need a yes,
@@ -1741,31 +1676,17 @@ mod tests {
 
         assert_eq!(result.outcome, Outcome::Failed);
         let error = result.error.unwrap_or_default();
-        assert!(
-            error.starts_with("nothing was copied or deleted"),
-            "{error}"
-        );
+        assert!(error.starts_with("nothing was copied or deleted"), "{error}");
         assert!(dst.join(r"Photos\2026\a.txt").is_file());
         assert!(dst.join(r"Photos old\2026\a.txt").is_file());
         assert!(!dst.join("2026").exists(), "nothing may be copied either");
         // The window gets the same reason and what would go, folder by folder.
         let deletions = events.iter().find_map(|e| match e {
-            JobEvent::ScanResult {
-                deletions,
-                confirm_deletions: Some(_),
-                ..
-            } => Some(deletions.clone()),
+            JobEvent::ScanResult { deletions, confirm_deletions: Some(_), .. } => Some(deletions.clone()),
             _ => None,
         });
-        let names: Vec<String> = deletions
-            .expect("a scan result asking to confirm")
-            .into_iter()
-            .map(|g| g.name)
-            .collect();
-        assert!(
-            names.contains(&"Photos".to_string()) && names.contains(&"Photos old".to_string()),
-            "{names:?}"
-        );
+        let names: Vec<String> = deletions.expect("a scan result asking to confirm").into_iter().map(|g| g.name).collect();
+        assert!(names.contains(&"Photos".to_string()) && names.contains(&"Photos old".to_string()), "{names:?}");
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -1816,21 +1737,14 @@ mod tests {
                     deletion_groups,
                     confirm_deletions,
                     ..
-                } => Some((
-                    deletions.clone(),
-                    *deletion_groups,
-                    confirm_deletions.clone(),
-                )),
+                } => Some((deletions.clone(), *deletion_groups, confirm_deletions.clone())),
                 _ => None,
             })
             .expect("a scan result");
         // Not a root, and far below the size limits: only the name gives it away.
         let confirm = confirm.expect("the earlier copy needs a yes");
         assert!(confirm.contains("folder named \"Photos\""), "{confirm}");
-        assert!(
-            deletions.iter().any(|g| g.name == "Photos"),
-            "{deletions:?}"
-        );
+        assert!(deletions.iter().any(|g| g.name == "Photos"), "{deletions:?}");
         assert_eq!((deletions.len(), groups), (13, 16));
         assert!(dst.join("Photos").join("a.txt").is_file());
 
@@ -1872,10 +1786,7 @@ mod tests {
         assert!(error.contains("already running a job"), "{error}");
 
         drop(other);
-        assert!(
-            matches!(lock_runs(&logs), Ok(Some(_))),
-            "released with its process"
-        );
+        assert!(matches!(lock_runs(&logs), Ok(Some(_))), "released with its process");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1979,11 +1890,7 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].profile_name, "Unplugged drive");
         assert_eq!(entries[0].outcome, Some(Outcome::Failed));
-        assert!(entries[0]
-            .error
-            .as_deref()
-            .unwrap_or("")
-            .contains("does not exist"));
+        assert!(entries[0].error.as_deref().unwrap_or("").contains("does not exist"));
         assert!(!entries[0].has_log);
 
         let _ = std::fs::remove_dir_all(&log_dir);
@@ -2051,10 +1958,7 @@ mod tests {
             scanned_at_ms: now - minutes_ago * 60_000,
             volume_serial: serial,
         };
-        assert_eq!(
-            preview_problem(Some(&stamp(2, Some(7))), now, Some(7)),
-            None
-        );
+        assert_eq!(preview_problem(Some(&stamp(2, Some(7))), now, Some(7)), None);
         // A network destination has no serial to compare.
         assert_eq!(preview_problem(Some(&stamp(14, None)), now, None), None);
 
@@ -2158,14 +2062,8 @@ mod tests {
         let (result, _) = run_with_events(request, &base.join("logs")).await;
         assert_eq!(result.outcome, Outcome::Success, "{:?}", result.error);
         assert!(dst.join("real").join("a.txt").exists());
-        assert!(
-            !dst.join("link").join("b.txt").exists(),
-            "the link was followed"
-        );
-        assert!(
-            dst.join("link").join("old.txt").exists(),
-            "the old copy was deleted"
-        );
+        assert!(!dst.join("link").join("b.txt").exists(), "the link was followed");
+        assert!(dst.join("link").join("old.txt").exists(), "the old copy was deleted");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -2224,10 +2122,7 @@ mod tests {
         assert!(base.join("dest").join("empty").is_dir());
         assert!(!events.iter().any(|e| matches!(
             e,
-            JobEvent::Phase {
-                phase: JobPhase::Scanning,
-                ..
-            }
+            JobEvent::Phase { phase: JobPhase::Scanning, .. }
         )));
         assert!(events.iter().any(|e| matches!(
             e,
@@ -2239,10 +2134,7 @@ mod tests {
             _ => None,
         });
         let last = last.expect("a progress sample");
-        assert_eq!(
-            (last.files_done, last.bytes_done, last.bytes_total),
-            (1, 4, 4)
-        );
+        assert_eq!((last.files_done, last.bytes_done, last.bytes_total), (1, 4, 4));
 
         let _ = std::fs::remove_dir_all(&base);
     }

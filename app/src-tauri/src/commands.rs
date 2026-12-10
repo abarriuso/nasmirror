@@ -96,9 +96,7 @@ pub async fn start_job(
             let result = JobResult {
                 outcome: Outcome::Failed,
                 summary: None,
-                error: Some(format!(
-                    "NASMirror hit an internal error and stopped the job: {e}"
-                )),
+                error: Some(format!("NASMirror hit an internal error and stopped the job: {e}")),
                 log_path: String::new(),
                 has_log: false,
                 elapsed_secs: 0.0,

@@ -154,10 +154,7 @@ mod tests {
 
     #[test]
     fn host_from_share() {
-        assert_eq!(
-            guess_host_from_share(r"\\nas\backup").as_deref(),
-            Some("nas")
-        );
+        assert_eq!(guess_host_from_share(r"\\nas\backup").as_deref(), Some("nas"));
         assert_eq!(guess_host_from_share(r"C:\data"), None);
         assert_eq!(guess_host_from_share(r"\\"), None);
     }

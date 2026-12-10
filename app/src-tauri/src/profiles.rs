@@ -142,11 +142,7 @@ mod tests {
         let path = dir.join("profiles.json");
         upsert_in(&path, profile("a")).unwrap();
         upsert_in(&path, profile("b")).unwrap();
-        let ids: Vec<String> = load_from(&path)
-            .unwrap()
-            .into_iter()
-            .map(|p| p.id)
-            .collect();
+        let ids: Vec<String> = load_from(&path).unwrap().into_iter().map(|p| p.id).collect();
         assert_eq!(ids, ["a", "b"]);
         assert_eq!(delete_in(&path, "a").unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
@@ -162,10 +158,7 @@ mod tests {
         assert!(upsert_in(&path, profile("new")).is_err());
         assert!(delete_in(&path, "a").is_err());
         assert!(path.is_dir());
-        assert!(
-            !path.with_extension("json.tmp").exists(),
-            "nothing may be written"
-        );
+        assert!(!path.with_extension("json.tmp").exists(), "nothing may be written");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -179,17 +172,10 @@ mod tests {
         let aside: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
-            .filter(|e| {
-                e.file_name()
-                    .to_string_lossy()
-                    .starts_with("profiles.json.corrupt-")
-            })
+            .filter(|e| e.file_name().to_string_lossy().starts_with("profiles.json.corrupt-"))
             .collect();
         assert_eq!(aside.len(), 1);
-        assert_eq!(
-            std::fs::read_to_string(aside[0].path()).unwrap(),
-            "{ not json"
-        );
+        assert_eq!(std::fs::read_to_string(aside[0].path()).unwrap(), "{ not json");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

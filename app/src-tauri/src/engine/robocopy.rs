@@ -99,9 +99,7 @@ pub enum RcLine {
         bytes: Option<u64>,
     },
     /// A source folder robocopy has reached (only the scan lists them).
-    Dir {
-        path: String,
-    },
+    Dir { path: String },
     Other(String),
 }
 
@@ -122,8 +120,7 @@ pub struct LineParser {
 
 impl LineParser {
     pub fn new(src: &str, dst: &str) -> Self {
-        let prefix =
-            |path: &str| format!("{}\\", super::normalize(&super::lexical_normalize(path)));
+        let prefix = |path: &str| format!("{}\\", super::normalize(&super::lexical_normalize(path)));
         Self {
             src_prefix: prefix(src),
             dst_prefix: prefix(dst),
@@ -181,8 +178,9 @@ impl LineParser {
 /// recognised by its shape and the word is captured.
 static ERROR_LINE_RE: std::sync::OnceLock<regex_lite::Regex> = std::sync::OnceLock::new();
 fn error_line_re() -> &'static regex_lite::Regex {
-    ERROR_LINE_RE
-        .get_or_init(|| regex_lite::Regex::new(r"(\S+) \d+ \(0x[0-9A-Fa-f]{8}\) (.+)$").unwrap())
+    ERROR_LINE_RE.get_or_init(|| {
+        regex_lite::Regex::new(r"(\S+) \d+ \(0x[0-9A-Fa-f]{8}\) (.+)$").unwrap()
+    })
 }
 
 /// Whether robocopy is reporting a failed attempt on this line.
@@ -298,12 +296,7 @@ impl ErrorLog {
     }
 }
 
-fn spawn_robocopy(
-    src: &str,
-    dst: &str,
-    mode_flag: &str,
-    args: &[String],
-) -> std::io::Result<Child> {
+fn spawn_robocopy(src: &str, dst: &str, mode_flag: &str, args: &[String]) -> std::io::Result<Child> {
     let mut cmd = Command::new("robocopy");
     cmd.arg(src).arg(dst).arg(mode_flag).args(args);
     cmd.stdout(Stdio::piped());
@@ -398,15 +391,12 @@ impl DeletionTally {
         let Some((name, is_dir)) = parser.top_level(path) else {
             return;
         };
-        let group = self
-            .groups
-            .entry(name.to_lowercase())
-            .or_insert(DeletionGroup {
-                name,
-                is_dir,
-                files: 0,
-                bytes: 0,
-            });
+        let group = self.groups.entry(name.to_lowercase()).or_insert(DeletionGroup {
+            name,
+            is_dir,
+            files: 0,
+            bytes: 0,
+        });
         if let Some(bytes) = bytes {
             group.files += 1;
             group.bytes += bytes;
@@ -668,20 +658,10 @@ mod tests {
             let mut tally = DeletionTally::default();
             for n in 0..20u64 {
                 let name = format!("big{n}");
-                let group = DeletionGroup {
-                    name: name.clone(),
-                    is_dir: false,
-                    files: 1,
-                    bytes: 1_000 + n,
-                };
+                let group = DeletionGroup { name: name.clone(), is_dir: false, files: 1, bytes: 1_000 + n };
                 tally.groups.insert(name, group);
             }
-            let photos = DeletionGroup {
-                name: "Photos".into(),
-                is_dir: true,
-                files: 1,
-                bytes: 1,
-            };
+            let photos = DeletionGroup { name: "Photos".into(), is_dir: true, files: 1, bytes: 1 };
             tally.groups.insert("photos".into(), photos);
             tally
         };
@@ -767,17 +747,10 @@ mod tests {
         let adv = AdvancedOptions::default();
         let cancel = Arc::new(AtomicBool::new(false));
 
-        let outcome = scan(
-            &src_s,
-            &dst_s,
-            CopyMode::Mirror,
-            &adv,
-            cancel.clone(),
-            |_| {},
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        let outcome = scan(&src_s, &dst_s, CopyMode::Mirror, &adv, cancel.clone(), |_| {})
+            .await
+            .unwrap()
+            .unwrap();
         let mirror = outcome.totals;
         assert_eq!((mirror.files_to_copy, mirror.bytes_to_copy), (1, 4));
         // extra.txt, olddir and olddir\y.txt; 2 + 2 bytes.
@@ -788,18 +761,8 @@ mod tests {
         assert_eq!(
             groups,
             [
-                DeletionGroup {
-                    name: "extra.txt".into(),
-                    is_dir: false,
-                    files: 1,
-                    bytes: 2
-                },
-                DeletionGroup {
-                    name: "olddir".into(),
-                    is_dir: true,
-                    files: 1,
-                    bytes: 2
-                },
+                DeletionGroup { name: "extra.txt".into(), is_dir: false, files: 1, bytes: 2 },
+                DeletionGroup { name: "olddir".into(), is_dir: true, files: 1, bytes: 2 },
             ]
         );
 
@@ -807,10 +770,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            (add_only.totals.files_to_copy, add_only.totals.bytes_to_copy),
-            (1, 4)
-        );
+        assert_eq!((add_only.totals.files_to_copy, add_only.totals.bytes_to_copy), (1, 4));
         assert_eq!(add_only.totals.files_to_delete, 0);
         assert!(add_only.deletions.is_empty());
 
@@ -828,10 +788,7 @@ mod tests {
             std::fs::create_dir_all(src.join(dir)).unwrap();
         }
         std::fs::write(src.join(r"b\c\x.txt"), "123").unwrap();
-        let (src_s, dst_s) = (
-            src.display().to_string(),
-            base.join("dst").display().to_string(),
-        );
+        let (src_s, dst_s) = (src.display().to_string(), base.join("dst").display().to_string());
         let mut reports: Vec<(u64, String, ScanTotals)> = Vec::new();
         let outcome = scan(
             &src_s,
@@ -845,10 +802,7 @@ mod tests {
         .unwrap()
         .unwrap();
 
-        assert_eq!(
-            (outcome.totals.files_to_copy, outcome.totals.bytes_to_copy),
-            (1, 3)
-        );
+        assert_eq!((outcome.totals.files_to_copy, outcome.totals.bytes_to_copy), (1, 3));
         // The source and its three folders, all new.
         assert_eq!(outcome.totals.dirs_to_create, 4);
         let (dirs, current, totals) = reports.last().cloned().expect("a final report");
@@ -857,10 +811,7 @@ mod tests {
         let b = &outcome.breakdown.folders.children[0];
         assert_eq!((b.name.as_str(), b.tally.files), ("b", 1));
         assert_eq!(b.children[0].name, "c");
-        assert_eq!(
-            outcome.breakdown.kinds[0].kind,
-            super::super::breakdown::FileKind::Document
-        );
+        assert_eq!(outcome.breakdown.kinds[0].kind, super::super::breakdown::FileKind::Document);
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -922,11 +873,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .totals;
-            assert_eq!(
-                (totals.files_to_copy, totals.files_to_delete),
-                (0, 0),
-                "{mode:?}"
-            );
+            assert_eq!((totals.files_to_copy, totals.files_to_delete), (0, 0), "{mode:?}");
             assert_eq!(totals.dirs_to_create, 1, "{mode:?}");
         }
 
@@ -1007,10 +954,7 @@ mod tests {
         ] {
             log.push(line);
         }
-        assert_eq!(
-            log.summary().as_deref(),
-            Some("Copying File C:\\src\\b.txt: Access is denied.")
-        );
+        assert_eq!(log.summary().as_deref(), Some("Copying File C:\\src\\b.txt: Access is denied."));
     }
 
     /// The error word is translated in some languages; the line's shape and
@@ -1041,10 +985,7 @@ mod tests {
         ] {
             french.push(line);
         }
-        assert_eq!(
-            french.summary().as_deref(),
-            Some("Copie du fichier C:\\src\\b.txt: Accès refusé.")
-        );
+        assert_eq!(french.summary().as_deref(), Some("Copie du fichier C:\\src\\b.txt: Accès refusé."));
     }
 
     #[test]
