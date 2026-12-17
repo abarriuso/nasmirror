@@ -1,20 +1,26 @@
 /**
  * The ring of the copy screen, drawn by raymarching a signed distance field
- * in one fragment shader (WebGL 1, no libraries): a brushed aluminium ring
- * whose height around the circle is the last minute of speed, from the slot
- * at twelve (a minute ago) clockwise back to the slot (now). A line of light
- * on its inner wall is how much is copied; the slot glows with the current
- * speed.
+ * in one fragment shader (WebGL 1, no libraries): a brushed aluminium plinth
+ * carrying a crown of thin machined bars, one bar per slice of time. Each
+ * bar's height is the speed over its slice, from the slot at twelve (the
+ * start of the window) clockwise back to the slot (now). A line of light on
+ * the plinth's inner wall is how much is copied; the slot glows with the
+ * current speed; a hairline round the bars marks the average.
  *
  * Inputs:
- *   uData  256×1 texture, the speed over the minute from 0 (empty) to 1 (the scale's top)
+ *   uData  BARS×1 texture, each bar's speed from 0 (empty) to 1 (the scale's top)
  *   uProg  how far the copy has got, 0 to 1
  *   uNow   the current speed on the same scale as uData
+ *   uAvg   the window's average speed on the same scale
+ *   uTicks the engraved ticks round the rim: major and minor counts
  *   uCam   yaw and pitch added to the resting camera (sway and dragging)
  *   uRes   the drawing buffer's size in pixels
  *   uTime  seconds, for the grain
  *   uHover where the pointer is around the ring, 0 to 1; below 0 when it is not on it
  */
+
+/** Bars round the ring: keep in step with the renderer. */
+export const BARS = 144
 
 export const VERTEX_SHADER = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}'
 
@@ -25,6 +31,8 @@ uniform sampler2D uData;
 uniform vec2 uCam;
 uniform float uProg;
 uniform float uNow;
+uniform float uAvg;
+uniform vec2 uTicks;
 uniform float uHover;
 uniform float uTime;
 
@@ -32,8 +40,18 @@ uniform float uTime;
 // has no edge against the page.
 const vec3 BG = vec3(0.0012, 0.0012, 0.00099);
 const vec3 ORANGE = vec3(1.0, 0.36, 0.11);
+const float TAU = 6.2831853;
+const float NB = ${BARS}.0;
 
-float spd(float u){ return texture2D(uData, vec2(clamp(u, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0, 0.5)).r; }
+// The plinth: radius, half width, height and bevel.
+const float RM = 1.0, RW = 0.2, PH = 0.042, RB = 0.006;
+// The bars: from just inside the inner edge to the engraved rim, a constant width.
+const float BR0 = 0.818, BR1 = 1.118, BHW = 0.0092, BB = 0.0028;
+// A bar's least height (an empty slice still shows) and its full rise.
+const float BMIN = 0.012, BRISE = 0.3;
+
+float spdBar(float c){ return texture2D(uData, vec2((c + 0.5) / NB, 0.5)).r; }
+float barH(float c){ return BMIN + BRISE * spdBar(c); }
 float rect(vec2 p, vec2 a, vec2 b, float s){ vec2 q = smoothstep(a - s, a + s, p) * (1.0 - smoothstep(b - s, b + s, p)); return q.x * q.y; }
 
 // A dark photo studio: a big softbox overhead, tall strip lights at the sides.
@@ -66,58 +84,76 @@ vec2 iBox(vec3 ro, vec3 rd, vec3 c, vec3 h){
   return vec2(max(max(t1.x, t1.y), t1.z), min(min(t2.x, t2.y), t2.z));
 }
 
-// Radius, half width and bevel of the ring.
-const float RM = 1.0, RW = 0.2, RB = 0.012;
-float Hr(float u){ return 0.07 + 0.2 * spd(u); }
 // Around the ring from the slot at twelve, clockwise seen from above: 0 to 1.
-float uOf(vec3 p){ return fract(atan(p.x, -p.z) / 6.2831853 + 1.0); }
+float uOf(vec3 p){ return fract(atan(p.x, -p.z) / TAU + 1.0); }
+// The bar nearest a point: bar c stands at u = c / NB, bar 0 is the slot.
+float cellOf(float u){ return mod(floor(u * NB + 0.5), NB); }
+
+float sdBox(vec3 p, vec3 b, float rr){ vec3 q = abs(p) - b + rr; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - rr; }
+
+float plinth(vec3 p){
+  vec2 q = vec2(abs(length(p.xz) - RM) - RW + RB, abs(p.y - PH * 0.5) - PH * 0.5 + RB);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - RB;
+}
+
+float bar(vec3 p, float c){
+  if (c < 0.5) return 1e3;
+  float a = c / NB * TAU;
+  vec2 dir = vec2(sin(a), -cos(a));
+  vec2 side = vec2(cos(a), sin(a));
+  float h = barH(c);
+  // From a little inside the plinth up: no seam where they meet.
+  vec3 q = vec3(dot(p.xz, dir) - 0.5 * (BR0 + BR1), p.y - PH - (h - 0.01) * 0.5, dot(p.xz, side));
+  return sdBox(q, vec3(0.5 * (BR1 - BR0), 0.5 * (h + 0.01), BHW), BB);
+}
+
+float bars(vec3 p){
+  float c = cellOf(uOf(p));
+  return min(bar(p, c), min(bar(p, mod(c + 1.0, NB)), bar(p, mod(c + NB - 1.0, NB))));
+}
 
 float map(vec3 p){
-  float r = length(p.xz);
-  float h = Hr(uOf(p));
-  vec2 q = vec2(abs(r - RM) - RW + RB, abs(p.y - h * 0.5) - h * 0.5 + RB);
-  // The height changes along the ring, so the field is not exact: step short.
-  float d = (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - RB) * 0.6;
+  float d = min(plinth(p), bars(p));
   float slot = max(abs(p.x) - 0.016, p.z);
   return max(d, -slot);
 }
 
 vec3 nrm(vec3 p){
-  vec2 e = vec2(0.0015, 0.0);
+  vec2 e = vec2(0.0008, 0.0);
   return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
 }
 
 float march(vec3 ro, vec3 rd){
-  vec2 b = iBox(ro, rd, vec3(0.0, 0.16, 0.0), vec3(RM + RW + 0.02, 0.18, RM + RW + 0.02));
+  vec2 b = iBox(ro, rd, vec3(0.0, 0.18, 0.0), vec3(RM + RW + 0.02, 0.2, RM + RW + 0.02));
   if (b.x > b.y || b.y < 0.0) return -1.0;
   float t = max(b.x, 0.0);
-  for (int i = 0; i < 180; i++){
+  for (int i = 0; i < 160; i++){
     float d = map(ro + rd * t);
-    if (d < 0.0006) return t;
-    t += d;
+    if (d < 0.0004 * (1.0 + t * 0.15)) return t;
+    t += d * 0.9;
     if (t > b.y) break;
   }
   return -1.0;
 }
 
-// How shut in a point is (inner corners, the foot of a wall): darker there.
+// How shut in a point is (between bars, the foot of a wall): darker there.
 float occlusion(vec3 p, vec3 n){
   float o = 0.0, w = 1.0;
   for (int i = 1; i <= 5; i++) {
-    float h = 0.006 + 0.016 * float(i * i) * 0.5;
-    o += (h - map(p + n * h) / 0.6) * w;
-    w *= 0.62;
+    float h = 0.004 + 0.012 * float(i * i) * 0.5;
+    o += (h - map(p + n * h)) * w;
+    w *= 0.6;
   }
-  return clamp(1.0 - 3.2 * o, 0.0, 1.0);
+  return clamp(1.0 - 4.0 * o, 0.0, 1.0);
 }
 
 // The softbox overhead, seen from the floor: a soft shadow round the ring.
 float softShadow(vec3 ro, vec3 rd){
   float res = 1.0, t = 0.02;
-  for (int i = 0; i < 28; i++) {
-    float h = map(ro + rd * t) / 0.6;
+  for (int i = 0; i < 24; i++) {
+    float h = map(ro + rd * t);
     res = min(res, 10.0 * h / t);
-    t += clamp(h, 0.015, 0.12);
+    t += clamp(h, 0.02, 0.14);
     if (res < 0.002 || t > 1.6) break;
   }
   return clamp(res, 0.0, 1.0);
@@ -126,70 +162,90 @@ float softShadow(vec3 ro, vec3 rd){
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
 // The head of the line of light: where the copy has got to.
-vec3 headPos(){ float a = uProg * 6.2831853; float r = RM - RW - 0.004; return vec3(sin(a) * r, 0.034, -cos(a) * r); }
+vec3 headPos(){ float a = uProg * TAU; float r = RM - RW - 0.003; return vec3(sin(a) * r, 0.021, -cos(a) * r); }
 
 vec3 shade(vec3 p, vec3 n, vec3 rd){
   float r = length(p.xz);
   vec3 tg = normalize(vec3(-p.z, 0.0, p.x) + 0.0001);
   vec3 rad = normalize(vec3(p.x, 0.0, p.z) + 0.0001);
+  float u = uOf(p);
+  bool onBar = p.y > PH + 0.0015 && r > BR0 - 0.004 && r < BR1 + 0.004;
   bool top = n.y > 0.75;
-  // Turned on a lathe: fine circular grooves on the top face.
-  if (top) n = normalize(n + rad * 0.01 * sin(r * 700.0));
+  float c = cellOf(u);
+  float v = spdBar(c);
+  // Turned on a lathe: fine circular grooves on the plinth's top face.
+  if (top && !onBar) n = normalize(n + rad * 0.01 * sin(r * 700.0));
   vec3 rf = reflect(rd, n);
   vec3 bt = normalize(cross(n, tg) + 0.0001);
   // Brushed satin: the reflection smeared along the grooves, a little across.
   vec3 e = vec3(0.0);
   float wsum = 0.0;
-  for (int k = -3; k <= 3; k++) {
-    float w = exp(-float(k * k) / 5.0);
-    e += env(normalize(rf + tg * 0.055 * float(k))) * w;
+  for (int k = -2; k <= 2; k++) {
+    float w = exp(-float(k * k) / 3.0);
+    e += env(normalize(rf + tg * 0.06 * float(k))) * w;
     wsum += w;
   }
-  e += env(normalize(rf + bt * 0.03)) * 0.6 + env(normalize(rf - bt * 0.03)) * 0.6;
-  e /= wsum + 1.2;
+  e += env(normalize(rf + bt * 0.03)) * 0.5 + env(normalize(rf - bt * 0.03)) * 0.5;
+  e /= wsum + 1.0;
   float fr = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
-  // Aluminium: bright and a touch cool, nearly white at grazing angles.
-  vec3 F0 = vec3(0.913, 0.921, 0.925);
+  // Aluminium: bright and a touch cool, nearly white at grazing angles. The
+  // bars a shade darker than the plinth, so the crown reads against it.
+  vec3 F0 = onBar ? vec3(0.86, 0.865, 0.87) : vec3(0.913, 0.921, 0.925);
   float ao = occlusion(p, n);
-  vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.35 + 0.65 * ao) + vec3(0.003) * ao;
-  float u = uOf(p);
-  // Engraved bezel: a tick every 5 s, a finer one every second.
-  if (top) {
+  vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.3 + 0.7 * ao) + vec3(0.003) * ao;
+  // Bead-blasted bars: besides the mirror, a soft sheen from the softbox
+  // overhead, so a wall that faces the dark still reads as metal.
+  if (onBar) col += vec3(0.05, 0.049, 0.047) * (0.35 + 0.65 * max(n.y, 0.0)) * (0.4 + 0.6 * ao) * (0.6 + 0.4 * max(dot(n, -rd), 0.0));
+
+  if (onBar) {
+    float h = barH(c);
+    // The newest seconds still warm: a glow that cools back round the ring.
+    float age = (1.0 - c / NB) * NB;
+    float warm = exp(-age / 6.0);
+    // The cap: lit on top of each new bar, the faster the brighter.
+    if (top) col = mix(col, ORANGE * (0.5 + 1.8 * v), warm * 0.8);
+    else col += ORANGE * 0.12 * warm * smoothstep(PH, PH + h, p.y);
+    // The average: a hairline round every bar that reaches it.
+    float ya = PH + BMIN + BRISE * uAvg;
+    if (!top && uAvg > 0.0) col = mix(col, vec3(1.0, 0.97, 0.92) * 1.3, (1.0 - smoothstep(0.0012, 0.0026, abs(p.y - ya))) * 0.8);
+    // The bar under the pointer, lit whole.
+    if (uHover >= 0.0 && abs(c - mod(floor(uHover * NB + 0.5), NB)) < 0.5) {
+      col = mix(col, vec3(1.0, 0.97, 0.92) * (top ? 2.6 : 1.3), 0.75);
+    }
+  } else if (top) {
+    // Engraved rim: a long tick at each major step, a short one at each minor.
     float outer = RM + RW - r;
-    float a5 = abs(fract(u * 12.0 + 0.5) - 0.5) / 12.0 * 6.2831853 * r;
-    float a1 = abs(fract(u * 60.0 + 0.5) - 0.5) / 60.0 * 6.2831853 * r;
-    float band5 = smoothstep(0.016, 0.02, outer) * (1.0 - smoothstep(0.062, 0.066, outer));
-    float band1 = smoothstep(0.016, 0.02, outer) * (1.0 - smoothstep(0.036, 0.04, outer));
-    float g5 = (1.0 - smoothstep(0.0035, 0.0065, a5)) * band5;
-    float g1 = (1.0 - smoothstep(0.0018, 0.0038, a1)) * band1;
-    col *= 1.0 - 0.78 * max(g5, g1 * 0.55);
-  }
-  // The moment under the pointer: a hairline of light across the ring.
-  if (uHover >= 0.0) {
-    float du = abs(fract(u - uHover + 0.5) - 0.5) * 6.2831853 * r;
-    float mark = 1.0 - smoothstep(0.004, 0.009, du);
-    float halo = exp(-du * du / 0.004);
-    col = mix(col, vec3(1.0, 0.97, 0.92) * (top ? 2.2 : 1.4), mark * 0.9);
-    col += ORANGE * 0.12 * halo;
+    float aM = abs(fract(u * uTicks.x + 0.5) - 0.5) / uTicks.x * TAU * r;
+    float am = abs(fract(u * uTicks.y + 0.5) - 0.5) / uTicks.y * TAU * r;
+    float bandM = smoothstep(0.012, 0.016, outer) * (1.0 - smoothstep(0.064, 0.068, outer));
+    float bandm = smoothstep(0.012, 0.016, outer) * (1.0 - smoothstep(0.034, 0.038, outer));
+    float gM = (1.0 - smoothstep(0.0028, 0.0052, aM)) * bandM;
+    float gm = (1.0 - smoothstep(0.0012, 0.0026, am)) * bandm;
+    col *= 1.0 - 0.8 * max(gM, gm * 0.6);
+    // The moment under the pointer, marked on the rim too.
+    if (uHover >= 0.0) {
+      float du = abs(fract(u - uHover + 0.5) - 0.5) * TAU * r;
+      col = mix(col, vec3(1.0, 0.97, 0.92) * 2.0, (1.0 - smoothstep(0.003, 0.007, du)) * 0.85 * step(BR1, r));
+    }
   }
   // The slot at twelve glows with the speed: that is now.
-  if (p.z < 0.0 && abs(abs(p.x) - 0.016) < 0.003) col = ORANGE * (1.4 + 3.2 * uNow);
+  if (p.z < 0.0 && abs(abs(p.x) - 0.016) < 0.003 && p.y < PH + 0.002) col = ORANGE * (1.4 + 3.2 * uNow);
   // A line of light inside: how much is copied, brightest at its head.
-  if (r < RM - RW + 0.012 && n.y < 0.5 && dot(n, rad) < 0.0) {
+  if (r < RM - RW + 0.008 && n.y < 0.5 && dot(n, rad) < 0.0 && p.y < PH) {
     // Soft at both ends, so the light fades in at twelve and out at its head.
     float lit = smoothstep(uProg + 0.004, uProg - 0.004, u) * smoothstep(0.0, 0.006, u);
     float tail = 0.3 + 0.7 * smoothstep(0.0, uProg, u);
-    float band = smoothstep(0.022, 0.028, p.y) * (1.0 - smoothstep(0.04, 0.046, p.y));
-    col += ORANGE * lit * tail * (3.4 * band + 0.6 * exp(-max(p.y - 0.04, 0.0) / 0.045));
+    float band = smoothstep(0.013, 0.018, p.y) * (1.0 - smoothstep(0.025, 0.03, p.y));
+    col += ORANGE * lit * tail * (3.6 * band + 0.5 * exp(-max(p.y - 0.025, 0.0) / 0.02));
     float hd = length(p - headPos());
-    col += vec3(1.0, 0.75, 0.55) * 3.0 * step(0.0005, uProg) * exp(-hd * hd / 0.0004);
+    col += vec3(1.0, 0.75, 0.55) * 3.0 * step(0.0005, uProg) * exp(-hd * hd / 0.0003);
   }
   return col;
 }
 
 void main(){
   vec3 ro, rd;
-  camera(vec3(0.0, 0.05, 0.0), 6.0, uCam.x, 0.62 + uCam.y, 2.3, ro, rd);
+  camera(vec3(0.0, 0.08, 0.0), 6.0, uCam.x, 0.62 + uCam.y, 2.3, ro, rd);
   vec3 col = BG;
   float t = march(ro, rd);
   float tf = rd.y < 0.0 ? -ro.y / rd.y : -1.0;
@@ -200,7 +256,7 @@ void main(){
     // The floor: contact shadow, a faint reflection, and the ring's own light.
     vec3 p = ro + rd * tf;
     float r = length(p.xz);
-    float ao = clamp(map(p + vec3(0.0, 0.04, 0.0)) / 0.16, 0.0, 1.0);
+    float ao = clamp(plinth(p + vec3(0.0, 0.04, 0.0)) / 0.16, 0.0, 1.0);
     // A faint pool of light under the softbox, and the ring's shadow in it.
     float sh = softShadow(p + vec3(0.0, 0.001, 0.0), normalize(vec3(-0.12, 1.0, 0.22)));
     float pool = exp(-dot(p.xz, p.xz) * 0.6);
@@ -223,7 +279,7 @@ void main(){
     col = mix(BG, col, smoothstep(0.0, 0.2, min(fc.x, fc.y)));
   }
   // Soft bloom round the two lights.
-  vec3 L1 = vec3(0.0, 0.1, -RM), L2 = headPos();
+  vec3 L1 = vec3(0.0, 0.03, -RM), L2 = headPos();
   float tl = max(dot(L1 - ro, rd), 0.0);
   float d1 = length(ro + rd * tl - L1);
   if (t < 0.0 || tl < t + 0.05) col += ORANGE * 0.05 * (0.4 + uNow) / (1.0 + d1 * d1 * 500.0);

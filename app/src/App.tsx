@@ -27,6 +27,7 @@ import { OUTCOME } from './outcomes'
 import { notifyFinished } from './notify'
 import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
+import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import {
   copyProgress,
   formatBytes,
@@ -83,7 +84,10 @@ interface JobState {
   currentFile: string
   /** `currentFile` was deleted from the destination, not copied from the source. */
   currentDeleted: boolean
+  /** The speed over the last five minutes, every sample. */
   samples: SpeedSample[]
+  /** The speed before `samples`, in buckets a few seconds wide: the rest of the copy. */
+  coarse: Bucket[]
   /** What the scan found (so far) to copy, by kind, folder and size. */
   planned: Breakdown | null
   /** What the copy has copied, in the rows of `planned`. */
@@ -105,6 +109,7 @@ function emptyJobState(): JobState {
     currentFile: '',
     currentDeleted: false,
     samples: [],
+    coarse: [],
     planned: null,
     copied: null,
   }
@@ -301,8 +306,9 @@ export default function App() {
               deleted: event.current_file ? event.current_deleted : undefined,
             },
           ]
-          const cutoff = tMs - 65_000
-          while (samples.length > 1 && samples[0].tMs < cutoff) samples.shift()
+          const cutoff = tMs - FINE_MS
+          let coarse = j.coarse
+          while (samples.length > 1 && samples[0].tMs < cutoff) coarse = foldInto(coarse, samples.shift()!)
           return {
             ...j,
             bytesDone: event.bytes_done,
@@ -315,6 +321,7 @@ export default function App() {
             currentFile: event.current_file || j.currentFile,
             currentDeleted: event.current_file ? event.current_deleted : j.currentDeleted,
             samples,
+            coarse,
           }
         })
         break
@@ -677,6 +684,7 @@ export default function App() {
             currentFile={job.currentFile}
             currentDeleted={job.currentDeleted}
             samples={job.samples}
+            coarse={job.coarse}
             planned={job.planned}
             copied={job.copied}
             steps={job.steps}

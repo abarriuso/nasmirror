@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { useNow } from '../useNow'
 import { useAdvanced } from '../mode'
 import type { Breakdown, JobPhase } from '../types'
@@ -9,6 +9,7 @@ import { webglAvailable } from './ring/ringRenderer'
 import { JobSteps, type JobStep } from './JobSteps'
 import { ChangeBreakdown } from './ChangeBreakdown'
 import { KIND, hasFiles, share } from '../breakdown'
+import type { Bucket } from '../speedHistory'
 import {
   copyProgress,
   formatBytes,
@@ -40,6 +41,8 @@ interface Props {
   /** `currentFile` was deleted from the destination, not copied from the source. */
   currentDeleted: boolean
   samples: SpeedSample[]
+  /** The speed before `samples`, in coarse buckets: the rest of the copy. */
+  coarse: Bucket[]
   /** What the scan found to copy, by kind, folder and size. */
   planned: Breakdown | null
   /** What the copy has copied, in the rows of `planned`. */
@@ -89,6 +92,7 @@ export const JobView = memo(function JobView({
   currentFile,
   currentDeleted,
   samples,
+  coarse,
   planned,
   copied,
   steps,
@@ -117,6 +121,8 @@ export const JobView = memo(function JobView({
   // The ring has its own 2D twin underneath in advanced mode; without WebGL
   // the 2D chart takes the ring's place instead.
   const ringDrawn = webglAvailable()
+  // The whole copy for the ring, which can show more than the last minute.
+  const history = useMemo(() => (coarse.length > 0 ? [...coarse, ...samples] : samples), [coarse, samples])
 
   return (
     <div className="job-view">
@@ -172,7 +178,7 @@ export const JobView = memo(function JobView({
         </div>
 
         <RingGauge
-          samples={samples}
+          samples={history}
           progress={copying ? progress : 0}
           totals={{
             percent: `${pct}%`,

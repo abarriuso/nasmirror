@@ -1,11 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { createRingRenderer, webglAvailable, type RingRenderer, type RingSpot } from './ring/ringRenderer'
+import { BARS } from './ring/ringShader'
 import type { SpeedSample } from './speedChartRenderer'
 import { formatPerSecond } from '../chartMath'
+import { formatSpeed } from '../format'
 
 /** "31 files a second": "31/s" made into words. */
 const perSecond = (n: number) => `${formatPerSecond(n).replace('/s', '')} files a second`
-import { formatSpeed } from '../format'
 
 /** What the inside of the ring reads out: the copy as a whole. */
 export interface RingTotals {
@@ -30,12 +31,54 @@ interface Props {
   fallback: ReactNode
 }
 
-const WINDOW_MS = 60_000
 /** As the ring's "now" (LAG_MS in the renderer). */
 const LAG_MS = 800
-/** The ring is smoothed over about 10 s: read a moment over the same span. */
-const READ_SPAN_MS = 5_000
 const REFRESH_MS = 250
+const MINUTE = 60_000
+
+/** How much time the ring can span. */
+type Span = '1m' | '5m' | 'all'
+
+const SPANS: { id: Span; label: string; hint: string; average: string; ticks: [number, number] }[] = [
+  { id: '1m', label: '1 min', hint: 'The last minute', average: 'Minute average', ticks: [12, 60] },
+  { id: '5m', label: '5 min', hint: 'The last five minutes', average: '5-minute average', ticks: [10, 60] },
+  { id: 'all', label: 'All', hint: 'The whole copy so far', average: 'Average so far', ticks: [10, 50] },
+]
+const SPAN_KEY = 'nasmirror.ringSpan'
+
+function savedSpan(): Span {
+  try {
+    const v = localStorage.getItem(SPAN_KEY)
+    return v === '5m' || v === 'all' ? v : '1m'
+  } catch {
+    return '1m'
+  }
+}
+
+/** The time the ring spans, ending now: the whole copy is never under a minute. */
+function spanMs(span: Span, samples: readonly SpeedSample[], nowMs: number): number {
+  if (span === '1m') return MINUTE
+  if (span === '5m') return 5 * MINUTE
+  const first = samples[0]?.tMs ?? nowMs
+  return Math.max(MINUTE, nowMs - LAG_MS - first + 1_000)
+}
+
+/** "0.4 s", "2 s", "1.5 min": how much time one bar is. */
+function sliceText(ms: number): string {
+  const sec = ms / 1000
+  if (sec < 10) return `${sec.toFixed(1).replace(/\.0$/, '')} s`
+  if (sec < 90) return `${Math.round(sec)} s`
+  return `${(sec / 60).toFixed(1).replace(/\.0$/, '')} min`
+}
+
+/** "12 s ago", "3 min 20 s ago", "1 h 5 min ago". */
+function agoText(ms: number): string {
+  const sec = Math.max(1, Math.round(ms / 1000))
+  if (sec < 60) return `${sec} s ago`
+  const min = Math.floor(sec / 60)
+  if (min < 60) return sec % 60 ? `${min} min ${sec % 60} s ago` : `${min} min ago`
+  return `${Math.floor(min / 60)} h ${min % 60} min ago`
+}
 
 interface Reading {
   label: string
@@ -50,7 +93,7 @@ function baseName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
 
-function average(samples: readonly SpeedSample[], key: 'bytesPerSec' | 'itemsPerSec'): number {
+function averageOf(samples: readonly SpeedSample[], key: 'bytesPerSec' | 'itemsPerSec'): number {
   return samples.length === 0 ? 0 : samples.reduce((a, s) => a + s[key], 0) / samples.length
 }
 
@@ -60,21 +103,25 @@ function fileAt(samples: readonly SpeedSample[], t: number): SpeedSample | undef
   return undefined
 }
 
-/** What the ring says at a moment of the minute, `u` from 0 (a minute ago) to 1 (now). */
-function readMoment(samples: readonly SpeedSample[], u: number, nowMs: number): Reading {
-  const t = nowMs - LAG_MS - WINDOW_MS + u * WINDOW_MS
-  const ago = Math.max(1, Math.round((nowMs - t) / 1000))
-  const label = `${ago} s ago`
+/** What the bar at `u` says, from 0 (the window's start) to 1 (now). */
+function readMoment(samples: readonly SpeedSample[], u: number, nowMs: number, windowMs: number): Reading {
+  // The bar under the pointer, and the slice of time it stands for.
+  const bar = Math.round(u * BARS) / BARS
+  const slice = windowMs / BARS
+  const t = nowMs - LAG_MS - windowMs + bar * windowMs
+  const label = agoText(nowMs - t)
   if (samples.length === 0 || t < samples[0].tMs) {
     return { label, value: '—', lines: ['Not started yet'] }
   }
-  const near = samples.filter((s) => Math.abs(s.tMs - t) <= READ_SPAN_MS)
+  // Read over the bar's own slice and its neighbours, as it is drawn.
+  const reach = Math.max(500, slice * 1.5)
+  const near = samples.filter((s) => Math.abs(s.tMs - t) <= reach)
   const pool = near.length > 0 ? near : [samples.reduce((a, s) => (Math.abs(s.tMs - t) < Math.abs(a.tMs - t) ? s : a))]
-  const minute = samples.filter((s) => s.tMs >= nowMs - LAG_MS - WINDOW_MS)
-  const speed = average(pool, 'bytesPerSec')
-  const items = average(pool, 'itemsPerSec')
-  const avgSpeed = average(minute, 'bytesPerSec')
-  const avgItems = average(minute, 'itemsPerSec')
+  const minute = samples.filter((s) => s.tMs >= nowMs - LAG_MS - windowMs)
+  const speed = averageOf(pool, 'bytesPerSec')
+  const items = averageOf(pool, 'itemsPerSec')
+  const avgSpeed = averageOf(minute, 'bytesPerSec')
+  const avgItems = averageOf(minute, 'itemsPerSec')
   const at = pool[pool.length - 1]
   const named = fileAt(samples, t)
   const slow =
@@ -92,16 +139,16 @@ function readMoment(samples: readonly SpeedSample[], u: number, nowMs: number): 
   }
 }
 
-function readNow(samples: readonly SpeedSample[], nowMs: number): Reading {
+function readNow(samples: readonly SpeedSample[], nowMs: number, windowMs: number, average: string): Reading {
   const recent = samples.filter((s) => s.tMs >= nowMs - 10_000)
-  const minute = samples.filter((s) => s.tMs >= nowMs - WINDOW_MS)
+  const minute = samples.filter((s) => s.tMs >= nowMs - windowMs)
   const named = fileAt(samples, Infinity)
   return {
     label: 'Now',
-    value: formatSpeed(average(recent, 'bytesPerSec')),
+    value: formatSpeed(averageOf(recent, 'bytesPerSec')),
     lines: [
-      perSecond(average(recent, 'itemsPerSec')),
-      `Minute average ${formatSpeed(average(minute, 'bytesPerSec'))}`,
+      perSecond(averageOf(recent, 'itemsPerSec')),
+      `${average} ${formatSpeed(averageOf(minute, 'bytesPerSec'))}`,
     ],
     file: named?.file ? `${named.deleted ? 'Deleted ' : ''}${baseName(named.file)}` : undefined,
   }
@@ -116,10 +163,11 @@ function readInside(totals: RingTotals): Reading {
 }
 
 /**
- * The copy as an object: a metal ring whose height is the last minute of
- * speed, with a line of light inside for how much is copied. Point at it to
- * read it: any moment of the minute, the slot (now), or the inside (the
- * copy as a whole). The drawing lives in ring/ringRenderer.
+ * The copy as an object: a metal ring crowned with bars, each the speed over
+ * a slice of time (the last minute, five minutes or the whole copy), with a
+ * line of light inside for how much is copied. Point at it to read it: any
+ * bar, the slot (now), or the inside (the copy as a whole). The drawing
+ * lives in ring/ringRenderer.
  */
 export const RingGauge = memo(function RingGauge({ samples, progress, totals, fallback }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -129,16 +177,34 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
   const [spot, setSpot] = useState<RingSpot | null>(null)
   // The clock the reading is taken at: set with the pointer, not in render.
   const [nowMs, setNowMs] = useState(0)
+  const [span, setSpanState] = useState<Span>(savedSpan)
+  const spanInfo = SPANS.find((x) => x.id === span)!
+  const setSpan = (next: Span) => {
+    setSpanState(next)
+    try {
+      localStorage.setItem(SPAN_KEY, next)
+    } catch {
+      // Not kept: fine.
+    }
+  }
   // Read every frame, so new numbers never restart the renderer.
-  const inputRef = useRef({ samples: samples as readonly SpeedSample[], progress })
+  const inputRef = useRef({ samples: samples as readonly SpeedSample[], progress, span })
   useLayoutEffect(() => {
-    inputRef.current = { samples, progress }
-  }, [samples, progress])
+    inputRef.current = { samples, progress, span }
+  }, [samples, progress, span])
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!drawable || !canvas) return
-    const renderer = createRingRenderer(canvas, () => inputRef.current)
+    const renderer = createRingRenderer(canvas, () => {
+      const { samples: s, progress: p, span: sp } = inputRef.current
+      return {
+        samples: s,
+        progress: p,
+        windowMs: spanMs(sp, s, Date.now()),
+        ticks: SPANS.find((x) => x.id === sp)!.ticks,
+      }
+    })
     if (!renderer) {
       setDrawable(false)
       return
@@ -186,11 +252,12 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
   }
 
   const now = nowMs
+  const windowMs = spanMs(span, samples, now)
   const reading =
     spot?.kind === 'moment'
-      ? readMoment(samples, spot.u, now)
+      ? readMoment(samples, spot.u, now, windowMs)
       : spot?.kind === 'now'
-        ? readNow(samples, now)
+        ? readNow(samples, now, windowMs, spanInfo.average)
         : spot?.kind === 'inside'
           ? readInside(totals)
           : null
@@ -204,7 +271,7 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
         ref={canvasRef}
         className={`ring__canvas${spot ? ' ring__canvas--reading' : ''}`}
         role="img"
-        aria-label="A ring whose height is the speed over the last minute, with a line of light for how much is copied"
+        aria-label={`A ring of bars, each the speed over a slice of ${spanInfo.hint.toLowerCase()}, with a line of light for how much is copied`}
         onPointerMove={onMove}
         onPointerLeave={onLeave}
         onPointerDown={() => setSpot(null)}
@@ -230,6 +297,29 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
           {reading.slow && <span className="ring-tip__slow">{reading.slow}</span>}
         </div>
       )}
+      <figcaption className="ring__caption">
+        <span className="ring__key">
+          <i className="ring__key-bar" aria-hidden="true" />
+          Each bar {sliceText(spanMs(span, samples, (samples[samples.length - 1]?.tMs ?? 0) + LAG_MS) / BARS)}
+          <i className="ring__key-avg" aria-hidden="true" />
+          Average
+        </span>
+        <span className="ring__spans" role="radiogroup" aria-label="How much time the ring shows">
+          {SPANS.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              role="radio"
+              aria-checked={span === x.id}
+              className="mode-switch__option"
+              title={x.hint}
+              onClick={() => setSpan(x.id)}
+            >
+              {x.label}
+            </button>
+          ))}
+        </span>
+      </figcaption>
     </figure>
   )
 })

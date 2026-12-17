@@ -11,6 +11,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   back. Beside it, the percentage, what is copied out of the total, the
   time left and the speed, in large type. Without WebGL the 2D speed chart
   takes its place.
+- The ring is now a crown of 144 machined bars, each the speed over its
+  own slice of time, with a hairline at the average and the newest bars
+  still warm. Below it, choose what it spans: the last minute, the last
+  five minutes or the whole copy. Point at a bar to read it.
 - Easy and Advanced modes, at the top right and remembered. Easy shows
   what a job does in plain words. Advanced adds the steps and commands,
   files per second, the breakdown by folder and size, exit codes, logs and
