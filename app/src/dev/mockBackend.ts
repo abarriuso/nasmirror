@@ -36,6 +36,10 @@ function profile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'source' | 
   }
 }
 
+/** The USB drive E:, ejected from a card and plugged back in a few seconds later. */
+const BACKUP_DRIVE = { serial: 0xb0b, label: 'BACKUP' }
+let usbEjectedUntil = 0
+
 let profiles: Profile[] = [
   profile({
     id: 'photos',
@@ -51,6 +55,8 @@ let profiles: Profile[] = [
     source: 'C:\\Users\\Public\\Documents',
     destination: 'E:\\Backup\\Documents',
     mode: 'accumulate',
+    destination_volume: BACKUP_DRIVE,
+    eject_after: true,
   }),
   profile({
     id: 'projects',
@@ -427,9 +433,17 @@ function mockSpace(p: Profile): SpaceCheck | null {
 function mockEndpoint(path: string): EndpointStatus {
   const share = path.startsWith('\\\\')
   const host = share ? path.slice(2).split('\\')[0] : null
-  const reachable = share ? nasAwake : !path.startsWith('F:')
+  const usb = path.startsWith('E:')
+  const reachable = share ? nasAwake : !path.startsWith('F:') && !(usb && Date.now() < usbEjectedUntil)
   const total = share ? 8 * 1024 ** 4 : 2 * 1024 ** 4
   return {
+    volume: !share && reachable ? (usb ? BACKUP_DRIVE : { serial: 0x5157, label: 'Data' }) : null,
+    disk:
+      !share && reachable
+        ? usb
+          ? { model: 'WD Elements 25A3', bus: 'USB', health: 'Healthy', operational: 'OK', removable: true }
+          : { model: 'Samsung SSD 870 EVO 2TB', bus: 'SATA', health: 'Healthy', operational: 'OK', removable: false }
+        : null,
     path,
     kind: share ? 'share' : 'local',
     host,
@@ -508,6 +522,17 @@ export function installMockBackend() {
             })
           })
         }
+        case 'locate_destination':
+          return { state: mockEndpoint(String((a.profile as Profile).destination)).reachable ? 'in_place' : 'missing' }
+        case 'adopt_destination_drive':
+          return profiles
+        case 'eject_drive':
+          return new Promise((r) =>
+            setTimeout(() => {
+              usbEjectedUntil = Date.now() + 9000
+              r(null)
+            }, 1200),
+          )
         case 'cancel_wake': {
           const stop = wakes.get(String(a.wakeId))
           wakes.delete(String(a.wakeId))

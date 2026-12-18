@@ -46,7 +46,37 @@ export interface Profile {
   advanced: AdvancedOptions
   engine: Engine
   restic: ResticOptions
+  /** The volume of a local destination drive, remembered when saved: found under any letter. */
+  destination_volume?: VolumeId | null
+  /** Eject the destination drive once a copy has gone well. */
+  eject_after?: boolean
 }
+
+/** A drive's volume, as a job remembers it. Mirrors drives.rs. */
+export interface VolumeId {
+  serial: number
+  /** What the drive is called in Explorer; may be empty. */
+  label: string
+}
+
+/** How a disk is doing, as Windows reports it. Mirrors drives.rs. */
+export interface DiskHealth {
+  model: string
+  /** "USB", "SATA", "NVMe"... */
+  bus: string
+  /** "Healthy", "Warning" or "Unhealthy": the drive's own SMART verdict. */
+  health: string
+  /** What is wrong, when something is: "Predictive Failure"... */
+  operational: string
+  removable: boolean
+}
+
+/** Where a job's destination drive is now (locate_destination). */
+export type DriveWhereabouts =
+  | { state: 'in_place' }
+  | { state: 'moved'; destination: string }
+  | { state: 'replaced'; found: VolumeId }
+  | { state: 'missing' }
 
 export interface JobRequest {
   profile: Profile
@@ -201,6 +231,8 @@ export interface JobResult {
   /** Whether the run wrote a log to show (a failed restic backup has no summary, but a log). */
   has_log: boolean
   elapsed_secs: number
+  /** What else the run did worth saying: the drive found under another letter, ejected after the copy. */
+  notice?: string | null
 }
 
 /** Mirrors src-tauri/src/history.rs. */
@@ -331,6 +363,10 @@ export interface EndpointStatus {
   latency_ms: number | null
   free_bytes: number | null
   total_bytes: number | null
+  /** The volume at a local drive's letter now. */
+  volume?: VolumeId | null
+  /** How the disk of a local drive is doing, and whether it is removable. */
+  disk?: DiskHealth | null
 }
 
 /** How a Wake-on-LAN sent on its own went (wake_device). */

@@ -136,6 +136,14 @@ pub struct Profile {
     pub engine: Engine,
     #[serde(default)]
     pub restic: ResticOptions,
+    /// The volume of a local destination drive, remembered when the job is
+    /// saved: the copy finds the drive under whatever letter it has now,
+    /// and refuses a different drive that took its letter.
+    #[serde(default)]
+    pub destination_volume: Option<crate::drives::VolumeId>,
+    /// Eject the destination drive once a copy has gone well.
+    #[serde(default)]
+    pub eject_after: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,6 +316,10 @@ pub struct JobResult {
     #[serde(default)]
     pub has_log: bool,
     pub elapsed_secs: f64,
+    /// What else the run did that is worth saying: the drive found under
+    /// another letter, ejected after the copy (or not).
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// A single progress sample. The engine sends raw counters rather than

@@ -31,7 +31,7 @@ import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
 import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import { HomeOverview, RunStrip } from './components/HomeOverview'
-import { EndpointLine, WakeButton } from './components/Endpoints'
+import { DriveNotice, EjectButton, EndpointLine, WakeButton } from './components/Endpoints'
 import { useEndpoints } from './endpoints'
 import { jobInsights } from './insights'
 import { jobHealth } from './home'
@@ -650,6 +650,7 @@ export default function App() {
             onEdit={(p) => setView({ kind: 'form', editing: p })}
             onDelete={deleteProfile}
             onRun={startPreview}
+            onProfiles={setProfiles}
           />
         )}
 
@@ -756,9 +757,12 @@ function ProfileList({
   onEdit,
   onDelete,
   onRun,
+  onProfiles,
   history,
 }: {
   profiles: Profile[]
+  /** The jobs as saved after a change made from a card (a new backup drive). */
+  onProfiles: (profiles: Profile[]) => void
   /** Newest first, for each card's last run. */
   history: HistoryEntry[]
   busy: boolean
@@ -775,7 +779,8 @@ function ProfileList({
   const now = useNow(true, 60_000)
   // Whether each NAS and drive is there, and the room left, while the list is open.
   const paths = useMemo(() => profiles.flatMap((p) => [p.source, p.destination]), [profiles])
-  const { endpoints, refresh: refreshEndpoints } = useEndpoints(paths, !loading)
+  // Drives plugged in while the list is open (`plugged`): the card offers to copy to them now.
+  const { endpoints, plugged, refresh: refreshEndpoints } = useEndpoints(paths, !loading)
   // Each job's runs read once per change, not on every keystroke in a password field.
   const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
   // What the runs say about each destination: when it fills up, whether it got slow.
@@ -867,6 +872,12 @@ function ProfileList({
                   {health.detail}
                 </span>
               )}
+              <DriveNotice profile={p} status={endpoints.get(p.destination)} onProfiles={onProfiles} />
+              {endpoints.get(p.destination)?.reachable && now - (plugged.get(p.destination) ?? -Infinity) < 10 * 60_000 && (
+                <span className="profile-card__health profile-card__health--plugged">
+                  The drive was just plugged in: start the copy now?
+                </span>
+              )}
               {insights.get(p.id)!.map((i) => (
                 <span key={i.text} className={`profile-card__health profile-card__health--${i.tone}`} title={i.text}>
                   {i.text}
@@ -918,6 +929,7 @@ function ProfileList({
                   Start
                 </button>
               )}
+              <EjectButton status={endpoints.get(p.destination)} disabled={busy} onDone={refreshEndpoints} />
               {p.wake_on_lan && (
                 <WakeButton
                   profile={p}

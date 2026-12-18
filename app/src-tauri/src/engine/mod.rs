@@ -255,6 +255,35 @@ fn folder_name(path: &str) -> Option<String> {
         .map(|n| n.to_string_lossy().into_owned())
 }
 
+/// Ejects the destination drive after a copy that went well, when the job
+/// asks for it: what to tell about it, or None when there was nothing to do.
+async fn eject_after(profile: &Profile, outcome: Outcome, dry_run: bool) -> Option<String> {
+    let done = matches!(
+        outcome,
+        Outcome::Success
+            | Outcome::SuccessWithMismatches
+            | Outcome::NoChanges
+            | Outcome::CompletedWithErrors
+    );
+    if !profile.eject_after || dry_run || !done {
+        return None;
+    }
+    let letter = crate::drives::letter_of(&profile.destination)?;
+    let ejected = tokio::task::spawn_blocking(move || crate::drives::eject(letter)).await;
+    Some(match ejected {
+        Ok(Ok(())) => format!("{letter}: was ejected: it is safe to unplug."),
+        Ok(Err(why)) => format!("{letter}: could not be ejected: {why}."),
+        Err(_) => format!("{letter}: could not be ejected."),
+    })
+}
+
+fn join_notices(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(format!("{a} {b}")),
+        (a, b) => a.or(b),
+    }
+}
+
 /// Files the job's recent good runs copied, newest first, for `guard` to
 /// know what is usual for it.
 fn recent_runs(profile: &Profile) -> Vec<u64> {
@@ -518,16 +547,21 @@ pub async fn run_job(
 
     // When the copy itself started, to measure its speed apart from the scan.
     let mut copy_started: Option<Instant> = None;
+    // What to tell besides the outcome (see `JobResult::notice`).
+    let mut notice: Option<String> = None;
     macro_rules! finish {
         ($outcome:expr, $summary:expr, $error:expr, $log_path:expr) => {{
             let log_path: String = $log_path;
+            let outcome: Outcome = $outcome;
+            let ejected = eject_after(&profile, outcome, dry_run).await;
             let result = JobResult {
-                outcome: $outcome,
+                outcome,
                 summary: $summary,
                 error: $error,
                 has_log: Path::new(&log_path).is_file(),
                 log_path,
                 elapsed_secs: started.elapsed().as_secs_f64(),
+                notice: join_notices(notice.take(), ejected),
             };
             // Dry runs copy nothing, so they are not recorded in history.
             if !dry_run {
@@ -584,6 +618,46 @@ pub async fn run_job(
             Some(e.to_string()),
             log_path.display().to_string()
         );
+    }
+
+    // A USB drive is found by its volume, whatever letter it has today.
+    match crate::drives::locate(&profile.destination, profile.destination_volume.as_ref()) {
+        crate::drives::Whereabouts::InPlace => {}
+        crate::drives::Whereabouts::Moved { destination } => {
+            let name = crate::drives::describe(profile.destination_volume.as_ref().unwrap());
+            notice = Some(format!(
+                "{name} is now {}: the copy went to {destination}.",
+                destination.get(..2).unwrap_or("")
+            ));
+            phase(JobPhase::Checking, format!("{name} found at {destination}"));
+            profile.destination = destination;
+        }
+        crate::drives::Whereabouts::Replaced { found } => {
+            let name = crate::drives::describe(profile.destination_volume.as_ref().unwrap());
+            let letter = profile.destination.get(..2).unwrap_or("").to_string();
+            finish!(
+                Outcome::ConnectionError,
+                None,
+                Some(format!(
+                    "{letter} is a different drive ({}), not {name}: nothing was copied or deleted. \
+                     Plug in {name}, or, if this is the new backup drive, choose \"Use this drive\" \
+                     on the job's card.",
+                    crate::drives::describe(&found)
+                )),
+                log_path.display().to_string()
+            );
+        }
+        crate::drives::Whereabouts::Missing => {
+            let name = crate::drives::describe(profile.destination_volume.as_ref().unwrap());
+            finish!(
+                Outcome::ConnectionError,
+                None,
+                Some(format!(
+                    "{name} is not plugged in: nothing was copied. Plug it in and run the job again."
+                )),
+                log_path.display().to_string()
+            );
+        }
     }
 
     // ── Wake-on-LAN ──────────────────────────────────────────────
@@ -695,8 +769,10 @@ pub async fn run_job(
         }
         // Elapsed time counts from job start (including WoL and connection),
         // as on the robocopy path.
+        let ejected = eject_after(&profile, result.outcome, dry_run).await;
         let result = JobResult {
             elapsed_secs: started.elapsed().as_secs_f64(),
+            notice: join_notices(notice.take(), ejected),
             ..result
         };
         if !dry_run {
@@ -1243,6 +1319,7 @@ async fn run_restic_job(
                 has_log: log_path.is_file(),
                 log_path: log_path_str.clone(),
                 elapsed_secs: start.elapsed().as_secs_f64(),
+                notice: None,
             }
         };
     }
@@ -1412,6 +1489,7 @@ async fn run_restic_job(
             has_log: log_path.is_file(),
             log_path: log_path_str,
             elapsed_secs: start.elapsed().as_secs_f64(),
+            notice: None,
         };
     }
     let last_stderr = stderr_tail.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty());
@@ -1427,6 +1505,7 @@ async fn run_restic_job(
             has_log: log_path.is_file(),
             log_path: log_path_str,
             elapsed_secs: start.elapsed().as_secs_f64(),
+            notice: None,
         };
     }
     let incomplete = exit == restic::BackupExit::Incomplete;
@@ -1477,6 +1556,7 @@ async fn run_restic_job(
         has_log: log_path.is_file(),
         log_path: log_path_str,
         elapsed_secs: start.elapsed().as_secs_f64(),
+        notice: None,
     }
 }
 
@@ -1547,6 +1627,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -1658,6 +1740,8 @@ mod tests {
             },
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -1780,6 +1864,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -1836,6 +1922,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -1888,6 +1976,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -1931,6 +2021,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         // As confirmed from the preview: the folder and its 5 files.
         let preview = ScanTotals {
@@ -1990,6 +2082,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let request = JobRequest {
             profile,
@@ -2110,6 +2204,8 @@ mod tests {
             advanced,
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         }
     }
 
@@ -2217,6 +2313,8 @@ mod tests {
             advanced: Default::default(),
             engine: Engine::Robocopy,
             restic: Default::default(),
+            destination_volume: None,
+            eject_after: false,
         };
         let preview = types::ScanTotals {
             files_to_copy: 1,

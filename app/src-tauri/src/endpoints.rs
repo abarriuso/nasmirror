@@ -15,6 +15,8 @@ use crate::engine::{share_root, wol};
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long to wait for the free space of a drive or share that answered.
 const SPACE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long to wait for a disk's health.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,6 +41,10 @@ pub struct EndpointStatus {
     /// The room left, for this user, and the size of the drive or share.
     pub free_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
+    /// The volume at a local drive's letter now: which drive it is.
+    pub volume: Option<crate::drives::VolumeId>,
+    /// How the disk of a local drive is doing, and whether it is removable.
+    pub disk: Option<crate::drives::DiskHealth>,
 }
 
 /// `D:\` of `D:\Backup\Photos`.
@@ -96,6 +102,8 @@ pub async fn status(path: &str) -> EndpointStatus {
         latency_ms: None,
         free_bytes: None,
         total_bytes: None,
+        volume: None,
+        disk: None,
     };
     if let Some(share) = share_root(path) {
         status.kind = EndpointKind::Share;
@@ -115,6 +123,11 @@ pub async fn status(path: &str) -> EndpointStatus {
         if let Some(Some((free, total))) = blocking(SPACE_TIMEOUT, move || disk_space(&at)).await {
             status.free_bytes = Some(free);
             status.total_bytes = Some(total);
+        }
+        if let Some(letter) = crate::drives::letter_of(path) {
+            status.volume = blocking(LOCAL_TIMEOUT, move || crate::drives::volume_at(letter)).await.flatten();
+            // PowerShell takes a second or two the first time; cached after.
+            status.disk = blocking(HEALTH_TIMEOUT, move || crate::drives::health_of(letter)).await.flatten();
         }
     }
     status

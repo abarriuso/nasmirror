@@ -284,6 +284,17 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
         </div>
       )}
 
+      {/^[a-z]:/i.test(profile.destination.trim()) && (
+        <label className="field field--checkbox">
+          <input
+            type="checkbox"
+            checked={!!profile.eject_after}
+            onChange={(e) => setProfile((p) => ({ ...p, eject_after: e.target.checked }))}
+          />
+          <span>Eject the destination drive when the copy is done, so it can be unplugged safely</span>
+        </label>
+      )}
+
       <label className="field field--checkbox">
         <input type="checkbox" checked={needsWol} onChange={(e) => setNeedsWol(e.target.checked)} />
         <span>Wake the NAS over the network (Wake-on-LAN) if it is off, whether it is the source or the destination</span>

@@ -5,6 +5,8 @@ import type { EndpointStatus } from './types'
 
 /** How often the home screen asks again whether each NAS and drive is there. */
 const REFRESH_MS = 30_000
+/** How often a local drive that is not plugged in is looked for: cheap, and plugging it in should show at once. */
+const PLUG_MS = 3_000
 /** Under this share of its size free, a drive is shown as nearly full. */
 const LOW_SPACE = 0.1
 
@@ -15,22 +17,42 @@ export type Endpoints = Map<string, EndpointStatus>
  * at once, every 30 s while `active`, and whenever the window comes back to
  * the front (a drive plugged in meanwhile, a NAS woken from elsewhere).
  */
-export function useEndpoints(paths: readonly string[], active: boolean): { endpoints: Endpoints; refresh: () => void } {
+export function useEndpoints(
+  paths: readonly string[],
+  active: boolean,
+): {
+  endpoints: Endpoints
+  /** When each local drive was seen plugged in, having been seen unplugged. */
+  plugged: Map<string, number>
+  refresh: (only?: (path: string) => boolean) => void
+} {
   const [endpoints, setEndpoints] = useState<Endpoints>(() => new Map())
+  const [plugged, setPlugged] = useState<Map<string, number>>(() => new Map())
   const key = [...new Set(paths)].sort().join('\n')
   const keyRef = useRef(key)
   useLayoutEffect(() => {
     keyRef.current = key
   }, [key])
 
-  const refresh = useCallback(() => {
+  const latest = useRef<Endpoints>(endpoints)
+  useLayoutEffect(() => {
+    latest.current = endpoints
+  }, [endpoints])
+
+  const refresh = useCallback((only?: (path: string) => boolean) => {
     const asked = keyRef.current
     for (const path of asked ? asked.split('\n') : []) {
+      if (only && !only(path)) continue
       api
         .endpointStatus(path)
         .then((status) => {
           // A job edited or deleted meanwhile: its old path is no longer wanted.
           if (!keyRef.current.split('\n').includes(path)) return
+          const before = latest.current.get(path)
+          if (before?.kind === 'local' && !before.reachable && status.reachable) {
+            setPlugged((prev) => new Map(prev).set(path, Date.now()))
+          }
+          latest.current = new Map(latest.current).set(path, status)
           setEndpoints((prev) => new Map(prev).set(path, status))
         })
         .catch(() => {})
@@ -39,16 +61,26 @@ export function useEndpoints(paths: readonly string[], active: boolean): { endpo
 
   useEffect(() => {
     if (!active) return
-    refresh()
-    const id = window.setInterval(refresh, REFRESH_MS)
-    window.addEventListener('focus', refresh)
+    const all = () => refresh()
+    all()
+    const id = window.setInterval(all, REFRESH_MS)
+    // Drives not plugged in: looked for often, so plugging one in shows at once.
+    const unplugged = window.setInterval(
+      () => refresh((path) => {
+        const s = latest.current.get(path)
+        return s !== undefined && s.kind === 'local' && !s.reachable
+      }),
+      PLUG_MS,
+    )
+    window.addEventListener('focus', all)
     return () => {
       window.clearInterval(id)
-      window.removeEventListener('focus', refresh)
+      window.clearInterval(unplugged)
+      window.removeEventListener('focus', all)
     }
   }, [active, key, refresh])
 
-  return { endpoints, refresh }
+  return { endpoints, plugged, refresh }
 }
 
 /** good: there and room to spare; warn: nearly full; off: not reachable. */
@@ -66,7 +98,8 @@ export function describeEndpoint(status: EndpointStatus | undefined, advanced: b
         }
       : { tone: 'off', text: 'Drive not connected', title: 'Plug in the drive this job copies to or from.' }
   }
-  const where = share ? `${status.host ?? 'NAS'} online` : 'Drive connected'
+  const disk = !share && advanced && status.disk?.model ? ` (${status.disk.model}${status.disk.bus ? `, ${status.disk.bus}` : ''})` : ''
+  const where = share ? `${status.host ?? 'NAS'} online` : `Drive connected${disk}`
   const latency = share && advanced && status.latency_ms !== null ? ` · ${status.latency_ms} ms` : ''
   if (status.free_bytes === null || status.total_bytes === null || status.total_bytes === 0) {
     return { tone: 'good', text: `${where}${latency}`, title: status.path }

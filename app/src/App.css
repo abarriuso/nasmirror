@@ -644,6 +644,22 @@ input[type='radio'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.profile-card__health--plugged {
+  color: var(--accent);
+}
+.drive-notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.drive-notice .profile-card__health {
+  min-width: 0;
+}
+.results-panel__notice {
+  margin: 0;
+  color: var(--muted);
+}
 .profile-card__health--info {
   color: var(--muted);
 }

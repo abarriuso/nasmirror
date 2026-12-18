@@ -100,6 +100,7 @@ pub async fn start_job(
                 log_path: String::new(),
                 has_log: false,
                 elapsed_secs: 0.0,
+                notice: None,
             };
             let _ = app.emit(
                 EVENT_CHANNEL,
@@ -164,6 +165,48 @@ pub async fn endpoint_status(path: String) -> crate::endpoints::EndpointStatus {
 /// Wakes the device of a job (its Wake-on-LAN settings) without copying
 /// anything, and waits for it to answer as a copy would. `wake_id` names
 /// the wait, for `cancel_wake`.
+/// Where a job's destination drive is now, for its card (see `drives::locate`).
+#[derive(serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DriveWhereabouts {
+    InPlace,
+    Moved { destination: String },
+    Replaced { found: crate::drives::VolumeId },
+    Missing,
+}
+
+#[tauri::command]
+pub async fn locate_destination(profile: Profile) -> DriveWhereabouts {
+    use crate::drives::Whereabouts;
+    let found = tokio::task::spawn_blocking(move || {
+        crate::drives::locate(&profile.destination, profile.destination_volume.as_ref())
+    })
+    .await
+    .unwrap_or(Whereabouts::InPlace);
+    match found {
+        Whereabouts::InPlace => DriveWhereabouts::InPlace,
+        Whereabouts::Moved { destination } => DriveWhereabouts::Moved { destination },
+        Whereabouts::Replaced { found } => DriveWhereabouts::Replaced { found },
+        Whereabouts::Missing => DriveWhereabouts::Missing,
+    }
+}
+
+/// Makes the drive now at the job's destination letter its backup drive:
+/// a new disk that replaces the old one.
+#[tauri::command]
+pub fn adopt_destination_drive(id: String) -> Result<Vec<Profile>, String> {
+    profiles::adopt_destination_drive(&id).map_err(|e| e.to_string())
+}
+
+/// Ejects the drive of `path`, as Explorer's "Eject" does.
+#[tauri::command]
+pub async fn eject_drive(path: String) -> Result<(), String> {
+    let letter = crate::drives::letter_of(&path).ok_or("only a local drive can be ejected")?;
+    tokio::task::spawn_blocking(move || crate::drives::eject(letter))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn wake_device(
     registry: State<'_, WakeRegistry>,

@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod drives;
 pub mod endpoints;
 pub mod engine;
 pub mod history;
@@ -52,6 +53,9 @@ pub fn run() {
             commands::endpoint_status,
             commands::wake_device,
             commands::cancel_wake,
+            commands::locate_destination,
+            commands::adopt_destination_drive,
+            commands::eject_drive,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -120,6 +120,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, speed, o
         </p>
       )}
       {result.error && <p className="results-panel__error">{result.error}</p>}
+      {result.notice && <p className="results-panel__notice">{result.notice}</p>}
       {result.summary?.engine === 'robocopy' && (
         <table className="results-table">
           <tbody>
