@@ -136,6 +136,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [loadingProfiles, setLoadingProfiles] = useState(true)
   const [history, setHistory] = useState<HistoryEntry[]>([])
+  // Until the first read, an empty history is not "no runs yet".
+  const [historyRead, setHistoryRead] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const lastBytesRef = useRef<{
     atMs: number
@@ -152,7 +154,10 @@ export default function App() {
   const refreshHistory = () => {
     api
       .listHistory()
-      .then(setHistory)
+      .then((entries) => {
+        setHistory(entries)
+        setHistoryRead(true)
+      })
       .catch(() => {})
   }
 
@@ -606,7 +611,15 @@ export default function App() {
 
       <main ref={mainRef} className={`app-main app-main--${view.kind}`}>
         <div className="screen" key={screenKey}>
-        {view.kind === 'history' && <HistoryPanel />}
+        {view.kind === 'history' && (
+          <HistoryPanel
+            initial={historyRead ? history : null}
+            onChange={(entries) => {
+              setHistory(entries)
+              setHistoryRead(true)
+            }}
+          />
+        )}
 
         {view.kind === 'list' && (
           <ProfileList

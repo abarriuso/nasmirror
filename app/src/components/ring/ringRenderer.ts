@@ -46,7 +46,8 @@ const SUBSAMPLES = 8
  * reports in bursts as files finish, and a bar per burst would only flicker.
  */
 const BLEND_MS = 1_500
-const MAX_BLEND = 6
+/** Enough neighbours to cover BLEND_MS with the minute's bars (about 0.2 s each). */
+const MAX_BLEND = 12
 const MIN_TOP_BYTES_PER_SEC = 1024 * 1024
 /** The fastest speed of the minute sits this far below the ring's tallest. */
 const HEADROOM = 1.15
@@ -62,8 +63,11 @@ const MAX_BUFFER_PIXELS = 2_200_000
 const QUALITY_STEPS = [1, 0.62, 0.45]
 const CALIBRATE_FRAMES = 45
 const SLOW_FRAME_MS = 28
-/** Once settled, the ring moves slowly: 30 frames a second, all of them while dragged. */
-const IDLE_FRAME_MS = 1000 / 30
+/**
+ * Drawn on every frame the display shows (requestAnimationFrame follows its
+ * refresh: 60, 120, 165 Hz...), so the ring moves in step with the screen.
+ * Only when the system asks for less motion does it settle to a few frames.
+ */
 const REDUCED_FRAME_MS = 1000 / 8
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -334,8 +338,8 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     lastFrame = t
     const still = reduced?.matches ?? false
     const settling = Math.abs(cam.toYaw - cam.yaw) + Math.abs(cam.toPitch - cam.pitch) > 0.0005
-    const every = calibrating || dragging || settling || hover >= 0 ? 0 : still ? REDUCED_FRAME_MS : IDLE_FRAME_MS
-    if (t - lastDraw < every - 1) return
+    const every = still && !(calibrating || dragging || settling || hover >= 0) ? REDUCED_FRAME_MS : 0
+    if (every > 0 && t - lastDraw < every - 1) return
     const drawDt = lastDraw ? Math.min(0.25, (t - lastDraw) / 1000) : dt
     lastDraw = t
     if (gl!.isContextLost() || !gpu) return

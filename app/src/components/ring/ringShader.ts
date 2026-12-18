@@ -20,7 +20,13 @@
  */
 
 /** Bars round the ring: keep in step with the renderer. */
-export const BARS = 144
+export const BARS = 288
+/**
+ * The bar count the ring's proportions were drawn for: the bars, their
+ * bevel, the slot at twelve and the warm glow of the newest seconds all
+ * scale from it, so more bars stand thinner with the same gaps between.
+ */
+const DESIGN_BARS = 144
 
 export const VERTEX_SHADER = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}'
 
@@ -42,11 +48,15 @@ const vec3 BG = vec3(0.0012, 0.0012, 0.00099);
 const vec3 ORANGE = vec3(1.0, 0.36, 0.11);
 const float TAU = 6.2831853;
 const float NB = ${BARS}.0;
+// How much finer than the design each bar is: 1 at ${DESIGN_BARS} bars.
+const float DENS = ${DESIGN_BARS}.0 / NB;
 
 // The plinth: radius, half width, height and bevel.
 const float RM = 1.0, RW = 0.2, PH = 0.042, RB = 0.008;
 // The bars: from just inside the inner edge to the engraved rim, a constant width.
-const float BR0 = 0.818, BR1 = 1.118, BHW = 0.0092, BB = 0.0042;
+const float BR0 = 0.818, BR1 = 1.118, BHW = 0.0092 * DENS, BB = 0.0042 * DENS;
+// The slot at twelve, where bar 0 would stand: as wide as a bar's gap.
+const float SLOT = 0.016 * DENS;
 // A bar's least height (an empty slice still shows) and its full rise.
 const float BMIN = 0.012, BRISE = 0.3;
 
@@ -114,7 +124,7 @@ float bars(vec3 p){
 
 float map(vec3 p){
   float d = min(plinth(p), bars(p));
-  float slot = max(abs(p.x) - 0.016, p.z);
+  float slot = max(abs(p.x) - SLOT, p.z);
   return max(d, -slot);
 }
 
@@ -240,7 +250,7 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   if (onBar) {
     float h = barH(c);
     // The newest seconds still warm: a glow that cools back round the ring.
-    float age = (1.0 - c / NB) * NB;
+    float age = (1.0 - c / NB) * NB * DENS;
     float warm = exp(-age / 6.0);
     // The cap: lit on top of each new bar, the faster the brighter.
     if (top) col += ORANGE * warm * (0.08 + 0.5 * v) * (0.4 + 0.6 * fr + 0.6 * ao);
@@ -269,7 +279,7 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
     }
   }
   // The slot at twelve glows with the speed: that is now.
-  if (p.z < 0.0 && abs(abs(p.x) - 0.016) < 0.003 && p.y < PH + 0.002) col = ORANGE * (1.4 + 3.2 * uNow);
+  if (p.z < 0.0 && abs(abs(p.x) - SLOT) < 0.003 * DENS && p.y < PH + 0.002) col = ORANGE * (1.4 + 3.2 * uNow);
   // A line of light inside: how much is copied, brightest at its head.
   if (r < RM - RW + 0.008 && n.y < 0.5 && dot(n, rad) < 0.0 && p.y < PH) {
     // Soft at both ends, so the light fades in at twelve and out at its head.
