@@ -75,6 +75,12 @@ fn disk_space(_path: &Path) -> Option<(u64, u64)> {
     None
 }
 
+/// Free and total bytes where `path` is (its drive or share), or None when
+/// it cannot be read. Blocks: call it off the async threads.
+pub fn space_of(path: &str) -> Option<(u64, u64)> {
+    disk_space(Path::new(path.trim()))
+}
+
 /// `f` on a blocking thread, given up after `limit`.
 async fn blocking<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     tokio::time::timeout(limit, tokio::task::spawn_blocking(f)).await.ok()?.ok()

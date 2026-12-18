@@ -242,6 +242,30 @@ pub enum Outcome {
     ConnectionError,
 }
 
+/// The destination's room against what a copy writes to it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpaceCheck {
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    /// The most the copy can need: every file to copy written in full, less
+    /// what mirror mode deletes.
+    pub needs_bytes: u64,
+    /// What it most likely adds: changed files replace their old version,
+    /// so only new files take room (estimated from a sample).
+    pub adds_bytes: u64,
+}
+
+impl SpaceCheck {
+    /// Even the most it can need fits.
+    pub fn fits(&self) -> bool {
+        self.needs_bytes <= self.free_bytes
+    }
+    /// Even what it most likely adds does not fit: it would stop halfway.
+    pub fn surely_short(&self) -> bool {
+        self.adds_bytes > self.free_bytes
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RobocopySummary {
     pub exit_code: i32,
@@ -353,6 +377,14 @@ pub enum JobEvent {
         /// `deletion_guard`); `None` when they are routine.
         #[serde(default)]
         confirm_deletions: Option<String>,
+        /// Why what would be copied looks like ransomware's work, needing an
+        /// explicit yes (see `guard`); `None` when it does not.
+        #[serde(default)]
+        suspicious: Option<String>,
+        /// The room left on the destination against what the copy writes,
+        /// when it could be read.
+        #[serde(default)]
+        space: Option<SpaceCheck>,
         /// What would be copied, by kind, folder and size.
         #[serde(default)]
         breakdown: BreakdownSnapshot,

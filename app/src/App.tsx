@@ -13,6 +13,7 @@ import type {
   PreviewStamp,
   Profile,
   ScanTotals,
+  SpaceCheck,
 } from './types'
 import { PREVIEW_MAX_AGE_MS } from './types'
 import { ProfileForm } from './components/ProfileForm'
@@ -63,6 +64,10 @@ type View =
       deletionGroups: number
       /** Why the deletions need an explicit yes; `null` when routine. */
       confirmDeletions: string | null
+      /** Why the copy looks like ransomware's work; `null` when it does not. */
+      suspicious: string | null
+      /** The destination's room against what the copy writes. */
+      space: SpaceCheck | null
       /** What would be copied, by kind, folder and size. */
       breakdown: Breakdown | null
       /** When the scan was made, and of which drive: sent back with the confirmation. */
@@ -260,6 +265,8 @@ export default function App() {
           deletions: event.deletions,
           deletionGroups: event.deletion_groups,
           confirmDeletions: event.confirm_deletions,
+          suspicious: event.suspicious ?? null,
+          space: event.space ?? null,
           breakdown: event.breakdown,
           stamp: event.preview_stamp,
         }
@@ -358,6 +365,8 @@ export default function App() {
     deletions: DeletionGroup[]
     deletionGroups: number
     confirmDeletions: string | null
+    suspicious: string | null
+    space: SpaceCheck | null
     breakdown: Breakdown | null
     stamp: PreviewStamp | null
   } | null>(null)
@@ -402,6 +411,8 @@ export default function App() {
         deletions: [],
         deletionGroups: 0,
         confirmDeletions: null,
+        suspicious: null,
+        space: null,
         breakdown: null,
         stamp: null,
       }
@@ -416,6 +427,8 @@ export default function App() {
         deletions: found.deletions,
         deletionGroups: found.deletionGroups,
         confirmDeletions: found.confirmDeletions,
+        suspicious: found.suspicious,
+        space: found.space,
         breakdown: found.breakdown,
         stamp: found.stamp,
         notice,
@@ -679,6 +692,8 @@ export default function App() {
             deletions={view.deletions}
             deletionGroups={view.deletionGroups}
             confirmDeletions={view.confirmDeletions}
+            suspicious={view.suspicious}
+            space={view.space}
             breakdown={view.breakdown}
             notice={view.notice}
             steps={job.steps}
@@ -996,6 +1011,8 @@ function PreviewPanel({
   deletions,
   deletionGroups,
   confirmDeletions,
+  suspicious,
+  space,
   breakdown,
   notice,
   steps,
@@ -1016,6 +1033,10 @@ function PreviewPanel({
   deletionGroups: number
   /** Why the deletions need the box ticked before copying; `null` when routine. */
   confirmDeletions: string | null
+  /** Why the copy looks like ransomware's work, needing its own yes; `null` when it does not. */
+  suspicious: string | null
+  /** The destination's room against what the copy writes; `null` when unknown. */
+  space: SpaceCheck | null
   /** What would be copied, by kind, folder and size. */
   breakdown: Breakdown | null
   /** Why this preview was worked out again, if it was. */
@@ -1029,7 +1050,14 @@ function PreviewPanel({
   onUseDestination: (destination: string) => void
 }) {
   const [understood, setUnderstood] = useState(false)
+  const [mine, setMine] = useState(false)
+  const [overfill, setOverfill] = useState(false)
   const advanced = useAdvanced()
+  const fits = space === null || space.needs_bytes <= space.free_bytes
+  const surelyShort = space !== null && space.adds_bytes > space.free_bytes
+  const blocked = (confirmDeletions !== null && (mirror ? scan.files_to_delete : 0) > 0 && !understood)
+    || (suspicious !== null && !mine)
+    || (surelyShort && !overfill)
   const filesToDelete = mirror ? scan.files_to_delete : 0
   const scanStep = steps.find((s) => s.phase === 'scanning')
   // The destination already holds a folder named like the source, and mirror
@@ -1064,6 +1092,30 @@ function PreviewPanel({
         )}
       </p>
       <Route source={source} destination={destination} />
+      {suspicious && (
+        <div className="preview-panel__danger preview-panel__ransom" role="alert">
+          <p className="preview-panel__ransom-title">
+            <strong>This copy looks like ransomware&apos;s work.</strong>
+          </p>
+          <p>{suspicious.charAt(0).toUpperCase() + suspicious.slice(1)}.</p>
+          <p>
+            If your files have been encrypted, <strong>do not copy</strong>: the destination still holds
+            them as they were, and copying would replace them. Cancel, disconnect this computer from the
+            network, and get help before running any backup.
+          </p>
+          <label className="deletions__confirm">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+            <span>These changes are mine (I encrypted, renamed or edited these files myself): copy anyway.</span>
+          </label>
+        </div>
+      )}
+      {space && <SpaceLine space={space} fits={fits} surelyShort={surelyShort} advanced={advanced} />}
+      {surelyShort && (
+        <label className="deletions__confirm preview-panel__overfill">
+          <input type="checkbox" checked={overfill} onChange={(e) => setOverfill(e.target.checked)} />
+          <span>Copy anyway: it will stop when the destination is full, with what it copied kept.</span>
+        </label>
+      )}
       {hasFiles(breakdown) && <ChangeBreakdown planned={breakdown} title="What will be copied" />}
       {intended && (
         <div className="preview-panel__stop">
@@ -1145,14 +1197,57 @@ function PreviewPanel({
         <button onClick={onCancel}>Cancel</button>
         <button
           className={filesToDelete > 0 ? 'danger' : 'primary'}
-          disabled={mustConfirm && !understood}
-          title={mustConfirm && !understood ? 'Tick the box above to confirm the deletions' : undefined}
+          disabled={blocked}
+          title={blocked ? 'Tick the boxes above to go ahead' : undefined}
           onClick={onConfirm}
         >
           {filesToDelete > 0 ? `Delete ${formatCount(filesToDelete)} and copy` : 'Copy now'}
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * The destination's room against what the copy writes: a quiet line when it
+ * fits, a warning when it may not (the most it can need is more than is
+ * free), and a danger when even what it most likely adds is.
+ */
+function SpaceLine({
+  space,
+  fits,
+  surelyShort,
+  advanced,
+}: {
+  space: SpaceCheck
+  fits: boolean
+  surelyShort: boolean
+  advanced: boolean
+}) {
+  const free = formatBytes(space.free_bytes)
+  if (fits) {
+    return (
+      <p className="preview-panel__space">
+        {free} free on the destination{space.adds_bytes > 0 && <> · this copy adds about {formatBytes(space.adds_bytes)}</>}
+        {advanced && space.total_bytes > 0 && <> · {formatBytes(space.total_bytes)} in all</>}
+      </p>
+    )
+  }
+  return (
+    <p className={surelyShort ? 'preview-panel__danger' : 'preview-panel__space preview-panel__space--warn'} role="status">
+      {surelyShort ? (
+        <>
+          <strong>This copy does not fit.</strong> It adds about {formatBytes(space.adds_bytes)} and the
+          destination has {free} free. Make room on it, or copy to a larger one.
+        </>
+      ) : (
+        <>
+          <strong>It may not fit.</strong> Changed files replace their old version, so it most likely adds{' '}
+          {formatBytes(space.adds_bytes)}, but it writes up to {formatBytes(space.needs_bytes)} and the
+          destination has {free} free.
+        </>
+      )}
+    </p>
   )
 }
 

@@ -1,6 +1,7 @@
 pub mod breakdown;
 pub mod children;
 pub mod console;
+pub mod guard;
 pub mod netuse;
 pub mod restic;
 pub mod robocopy;
@@ -19,6 +20,7 @@ use breakdown::Breakdown;
 use types::{
     CopyMode, DeletionGroup, Engine, EngineSummary, JobEvent, JobPhase, JobRequest, JobResult,
     Outcome, PreviewStamp, Profile, ProgressSample, ResticSummary, RobocopySummary, ScanTotals,
+    SpaceCheck,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -251,6 +253,76 @@ fn folder_name(path: &str) -> Option<String> {
     Path::new(path.trim_end_matches('\\'))
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
+}
+
+/// Files the job's recent good runs copied, newest first, for `guard` to
+/// know what is usual for it.
+fn recent_runs(profile: &Profile) -> Vec<u64> {
+    crate::history::list(&crate::profiles::log_dir())
+        .into_iter()
+        .filter(|e| e.profile_id == profile.id)
+        .filter(|e| {
+            matches!(
+                e.outcome,
+                Some(
+                    Outcome::Success
+                        | Outcome::SuccessWithMismatches
+                        | Outcome::CompletedWithErrors
+                )
+            )
+        })
+        .take(10)
+        .map(|e| e.files_copied)
+        .collect()
+}
+
+/// After a scan: whether what it found looks like ransomware's work, and
+/// the destination's room against what the copy would write. Both ask the
+/// disk (a few hundred lookups, its free space), off the async threads and
+/// with a time limit: neither is worth a scan that hangs.
+async fn judge_scan(
+    profile: &Profile,
+    scan: &robocopy::ScanOutcome,
+) -> (Option<String>, Option<SpaceCheck>) {
+    if scan.totals.files_to_copy == 0 {
+        return (None, None);
+    }
+    let destination = PathBuf::from(profile.destination.trim());
+    let sample = scan.signals.sample_paths();
+    let existing = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        tokio::task::spawn_blocking(move || guard::Signals::existing_of(&sample, &destination)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    let usual = guard::usual_files(&recent_runs(profile));
+    let suspicious = scan.signals.verdict(&existing, usual);
+
+    let at = profile.destination.clone();
+    let space = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::task::spawn_blocking(move || crate::endpoints::space_of(&at)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .flatten()
+    .map(|(free_bytes, total_bytes)| {
+        let released = match profile.mode {
+            CopyMode::Mirror => scan.totals.bytes_to_delete,
+            _ => 0,
+        };
+        let adds = (scan.totals.bytes_to_copy as f64 * existing.new_bytes_share()) as u64;
+        SpaceCheck {
+            free_bytes,
+            total_bytes,
+            needs_bytes: scan.totals.bytes_to_copy.saturating_sub(released),
+            adds_bytes: adds.saturating_sub(released),
+        }
+    });
+    (suspicious, space)
 }
 
 /// Deletions above these need an explicit yes (see `deletion_guard`).
@@ -669,6 +741,7 @@ pub async fn run_job(
             deletions: Vec::new(),
             deletion_groups: 0,
             breakdown: req.planned.unwrap_or_default(),
+            signals: guard::Signals::new(),
         }
     } else {
         phase(
@@ -735,6 +808,12 @@ pub async fn run_job(
             &scan.deletions,
         )
     };
+    // Judged on a fresh scan, like the deletions: ransomware's signs and the room left.
+    let (suspicious, space) = if preview.is_some() {
+        (None, None)
+    } else {
+        judge_scan(&profile, &scan).await
+    };
     emit(JobEvent::ScanResult {
         job_id: job_id.clone(),
         totals: scan.totals,
@@ -742,6 +821,8 @@ pub async fn run_job(
         deletions: scan.deletions.clone(),
         deletion_groups: scan.deletion_groups,
         confirm_deletions: confirm_deletions.clone(),
+        suspicious: suspicious.clone(),
+        space,
         breakdown: scan.breakdown.clone(),
         preview_stamp: PreviewStamp {
             scanned_at_ms: now_ms(),
@@ -764,6 +845,33 @@ pub async fn run_job(
             )),
             log_path.display().to_string()
         );
+    }
+
+    // Unattended, the same: a copy that looks like ransomware's work, or one
+    // that cannot fit, is refused rather than made with nobody watching.
+    let refusal = if dry_run {
+        None
+    } else if let Some(why) = &suspicious {
+        Some(format!(
+            "nothing was copied or deleted: {why}. If your files have been encrypted, do not \
+             run this job: the backup still holds them as they were. If the change is yours, \
+             run the job from the window and confirm it."
+        ))
+    } else {
+        space.filter(SpaceCheck::surely_short).map(|s| {
+            format!(
+                "nothing was copied: the destination has {} free and the copy would add about {}. \
+                 Make room on it, or copy to a larger one.",
+                human_bytes(s.free_bytes),
+                human_bytes(s.adds_bytes)
+            )
+        })
+    };
+    if let Some(why) = refusal {
+        if let Some(share) = &share {
+            netuse::disconnect(share);
+        }
+        finish!(Outcome::Failed, None, Some(why), log_path.display().to_string());
     }
 
     if scan.totals.is_empty() {

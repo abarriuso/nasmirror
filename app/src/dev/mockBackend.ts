@@ -16,6 +16,7 @@ import type {
   JobResult,
   Outcome,
   Profile,
+  SpaceCheck,
 } from '../types'
 import { emptyAdvanced, emptyRestic } from '../types'
 
@@ -299,6 +300,13 @@ function startScan(id: string, p: Profile) {
           : [],
       deletion_groups: p.mode === 'mirror' ? 3 : 0,
       confirm_deletions: null,
+      // Two demonstrations: the music job's copy looks like ransomware's
+      // work, and the USB drive is almost full.
+      suspicious:
+        p.id === 'music'
+          ? '1,284 files have an extension ransomware gives encrypted files (.locked); what look like ransom notes ("HOW_TO_DECRYPT.txt") are in 37 folders'
+          : null,
+      space: mockSpace(p),
       breakdown: breakdown(1),
       preview_stamp: { scanned_at_ms: Date.now(), volume_serial: null },
     }),
@@ -392,6 +400,19 @@ function startCopy(id: string, p: Profile) {
 /** The made-up NAS sleeps until woken; the USB drive is plugged in. */
 let nasAwake = false
 const wakes = new Map<string, () => void>()
+
+function mockSpace(p: Profile): SpaceCheck | null {
+  const at = mockEndpoint(p.destination)
+  if (at.free_bytes === null || at.total_bytes === null) return null
+  const released = p.mode === 'mirror' ? BYTES_TO_DELETE : 0
+  const free = p.id === 'docs' ? Math.round(TOTAL_BYTES * 0.4) : at.free_bytes
+  return {
+    free_bytes: free,
+    total_bytes: at.total_bytes,
+    needs_bytes: Math.max(0, TOTAL_BYTES - released),
+    adds_bytes: Math.max(0, Math.round(TOTAL_BYTES * 0.7) - released),
+  }
+}
 
 function mockEndpoint(path: string): EndpointStatus {
   const share = path.startsWith('\\\\')

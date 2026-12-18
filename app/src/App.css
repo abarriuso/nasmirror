@@ -929,6 +929,37 @@ input[type='radio'] {
 .preview-panel__danger p {
   margin: 0;
 }
+/* Ransomware's signs: the strongest warning the window gives. */
+.preview-panel__ransom {
+  border-left-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 7%, transparent);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.preview-panel__ransom strong {
+  color: var(--danger);
+}
+.preview-panel__ransom-title {
+  font-size: 1.05em;
+}
+.preview-panel__space {
+  margin: 0;
+  color: var(--muted);
+}
+.preview-panel__space--warn {
+  color: var(--text);
+  border-left: 2px solid var(--warning);
+  padding: 2px 0 2px var(--sp-4);
+}
+.preview-panel__space--warn strong {
+  color: var(--warning);
+  font-weight: 500;
+}
+.preview-panel__overfill {
+  padding-left: calc(var(--sp-4) + 2px);
+}
 .preview-panel__stop {
   border-left: 2px solid var(--danger);
   background: color-mix(in oklab, var(--danger) 7%, transparent);

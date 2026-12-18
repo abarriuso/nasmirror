@@ -139,6 +139,13 @@ impl LineParser {
     /// The first component of `path` below the destination: the folder (or
     /// file) at the destination's top level that `path` belongs to, and
     /// whether it is a folder.
+    /// `path` below the destination, for a path robocopy printed under it.
+    pub fn relative_to_destination<'a>(&self, path: &'a str) -> Option<&'a str> {
+        path.get(..self.dst_prefix.len())
+            .filter(|head| head.to_lowercase() == self.dst_prefix)
+            .and_then(|_| path.get(self.dst_prefix.len()..))
+    }
+
     pub fn top_level(&self, path: &str) -> Option<(String, bool)> {
         let rest = path.get(self.dst_prefix.len()..)?;
         let mut parts = rest.splitn(2, '\\');
@@ -365,6 +372,8 @@ pub struct ScanOutcome {
     pub deletion_groups: u64,
     /// What would be copied, by kind of file, folder and size.
     pub breakdown: BreakdownSnapshot,
+    /// Signs of ransomware in what would be copied, to be judged (`guard`).
+    pub signals: super::guard::Signals,
 }
 
 /// How far the scan has got, as `scan` reports it a few times a second.
@@ -442,6 +451,7 @@ pub async fn scan(
     let mut found = ScanTotals::default();
     let mut breakdown = Breakdown::default();
     let mut deletions = DeletionTally::default();
+    let mut signals = super::guard::Signals::new();
     let mut dirs_scanned = 0u64;
     let mut current_dir = String::new();
     let mut last_report = tokio::time::Instant::now();
@@ -478,14 +488,21 @@ pub async fn scan(
                 found.files_to_copy += 1;
                 found.bytes_to_copy += bytes;
                 breakdown.add(parser.relative_to_source(&path), bytes);
+                signals.copy(parser.relative_to_source(&path), bytes);
             }
-            // Without /PURGE robocopy lists extras but leaves them alone.
-            RcLine::Extra { path, bytes } if mode == CopyMode::Mirror => {
-                found.files_to_delete += 1;
-                found.bytes_to_delete += bytes.unwrap_or(0);
-                deletions.add(&parser, &path, bytes);
+            RcLine::Extra { path, bytes } => {
+                // A file the destination has and the source no longer does:
+                // with a new file of the same name plus an extension, a rename.
+                if let (Some(_), Some(relative)) = (bytes, parser.relative_to_destination(&path)) {
+                    signals.extra(relative);
+                }
+                // Without /PURGE robocopy lists extras but leaves them alone.
+                if mode == CopyMode::Mirror {
+                    found.files_to_delete += 1;
+                    found.bytes_to_delete += bytes.unwrap_or(0);
+                    deletions.add(&parser, &path, bytes);
+                }
             }
-            RcLine::Extra { .. } => {}
             RcLine::Dir { path } => {
                 dirs_scanned += 1;
                 current_dir = path;
@@ -540,6 +557,7 @@ pub async fn scan(
         deletion_groups: deletions.groups.len() as u64,
         deletions: deletions.largest(super::folder_name(src).as_deref()),
         breakdown: breakdown.snapshot(),
+        signals,
     }))
 }
 

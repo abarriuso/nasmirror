@@ -61,6 +61,16 @@ export interface JobRequest {
   planned?: Breakdown | null
 }
 
+/** The destination's room against what a copy writes. Mirrors `SpaceCheck` in types.rs. */
+export interface SpaceCheck {
+  free_bytes: number
+  total_bytes: number
+  /** The most the copy can need: every file written in full, less what mirror mode deletes. */
+  needs_bytes: number
+  /** What it most likely adds: changed files replace their old version. */
+  adds_bytes: number
+}
+
 /** When a scan was made, and of which destination drive. Mirrors `PreviewStamp` in types.rs. */
 export interface PreviewStamp {
   /** Milliseconds since the Unix epoch (comparable with `Date.now()`). */
@@ -256,6 +266,10 @@ export type JobEvent =
       deletion_groups: number
       /** Why these deletions need an explicit yes before copying; `null` when routine. */
       confirm_deletions: string | null
+      /** Why what would be copied looks like ransomware's work (needs a yes); `null` when it does not. */
+      suspicious: string | null
+      /** The destination's room against what the copy writes; `null` when it could not be read. */
+      space: SpaceCheck | null
       /** What would be copied, by kind, folder and size. */
       breakdown: Breakdown
       /** Sent back when the preview is confirmed: a stale one is refused. */
