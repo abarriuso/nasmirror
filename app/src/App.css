@@ -653,6 +653,59 @@ input[type='radio'] {
   gap: var(--sp-3);
 }
 
+/* The home stays put; only the jobs scroll, under their own heading. */
+.app-main--list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.app-main--list .screen,
+.app-main--list .profile-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-main--list .home,
+.app-main--list .screen-head {
+  flex: none;
+}
+.app-main--list .profile-cards {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--sp-7);
+  /* The last rows fade out under the window's edge rather than being cut. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-6)), transparent);
+}
+.app-main--list .profile-cards::-webkit-scrollbar {
+  width: 10px;
+}
+.app-main--list .profile-cards::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border: 3px solid var(--bg);
+}
+/* A short window: the overview tightens so the jobs keep room. */
+@media (max-height: 720px) {
+  .app-main--list .home {
+    padding-bottom: var(--sp-4);
+  }
+  .app-main--list .home__headline {
+    font-size: var(--fs-2xl);
+  }
+  .app-main--list .home__body {
+    margin-top: var(--sp-4);
+  }
+  .app-main--list .home__stats dd {
+    font-size: var(--fs-xl);
+  }
+  .app-main--list .activity__bars {
+    height: 40px;
+  }
+}
+
 /* ── Job list ─────────────────────────────────────────────────── */
 .profile-cards {
   list-style: none;

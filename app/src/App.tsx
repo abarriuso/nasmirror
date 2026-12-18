@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, onJobEvent } from './api'
 import type {
@@ -738,6 +738,8 @@ function ProfileList({
   const [resticPassword, setResticPassword] = useState('')
   // "2 h ago" moves on while the list is open.
   const now = useNow(true, 60_000)
+  // Each job's runs read once per change, not on every keystroke in a password field.
+  const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
 
   const closePasswords = () => {
     setRunningPasswordFor(null)
@@ -788,7 +790,7 @@ function ProfileList({
       )}
       <ul className="profile-cards" role="list">
         {profiles.map((p) => {
-          const health = jobHealth(p, history, now)
+          const health = healths.get(p.id)!
           return (
           <li key={p.id} className="profile-card">
             <div className="profile-card__main">

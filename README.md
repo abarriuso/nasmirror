@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/hero.png" alt="NASMirror copying a photo folder to a NAS: progress, a live chart of data and files per second, and what is being copied by type of file" width="900">
+  <img src="docs/screenshots/hero.png" alt="NASMirror copying a folder to a USB drive: the percentage, data and time left, and a 3-D ring of bars where each bar is the copy speed over a fraction of a second" width="900">
 </p>
 
 <h1 align="center">NASMirror</h1>
@@ -165,12 +165,16 @@ your own NAS.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/jobs.png" alt="The list of saved jobs, each with its paths, mode and last run"><br><b>Your jobs</b>, each with how its last run went.</td>
+    <td width="50%"><img src="docs/screenshots/jobs.png" alt="The home screen: which job needs attention and why, data copied this week, runs this month, a 30-day activity chart, and the list of jobs with their recent runs"><br><b>Home</b>: where your backups stand, what needs attention, and each job's recent runs.</td>
     <td width="50%"><img src="docs/screenshots/preview.png" alt="The preview before a mirror copy: what will be copied by type of file, and the folders mirror mode will delete"><br><b>Before copying</b>: what will be copied, by type, folder or size, and what will be deleted.</td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/results.png" alt="The results panel: files copied and deleted, data, duration, robocopy's exit code in plain words, and what was copied by type"><br><b>When it ends</b>: what was done, in plain words, with the log one click away.</td>
     <td width="50%"><img src="docs/screenshots/job-form.png" alt="The job form: source, destination, direct copy or versioned snapshots, add-only or mirror"><br><b>A job</b>: source and destination, direct copy or versioned snapshots, add-only or mirror.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/history.png" alt="The history: every run with its date, result, files, data, duration and destination"><br><b>History</b>: every run, how it went, and its log.</td>
+    <td width="50%"></td>
   </tr>
 </table>
 
@@ -299,8 +303,14 @@ by hand:
 - **Every step in view** — checking the paths, waking the NAS, connecting to
   the share (and as whom), comparing, copying: each with its time and the
   exact command line it runs.
-- **Live progress** — progress bar, transferred/total, speed, files, time
-  left, and a live chart of data and files per second over the last minute.
+- **Home screen** — says in one line whether everything is backed up, and if
+  not, which job needs attention and why (failed, or not run for longer than
+  usual). Data copied this week, runs this month and how many were clean, a
+  30-day activity chart, and each job's last 14 runs at a glance. Only the
+  list of jobs scrolls; the overview stays put.
+- **Live progress** — percentage, transferred/total, speed and time left, and
+  a 3-D ring of 144 bars, each one the copy speed over a slice of time: the
+  last minute, the last five, or the whole run. Hover a bar to read it.
 - **What is in the copy** (robocopy) — the files to copy grouped by type
   (photos, video, documents, code, archives...), by folder or by size: in the
   preview, filling in live while it copies, and in the results.
