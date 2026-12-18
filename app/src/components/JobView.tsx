@@ -5,6 +5,7 @@ import type { Breakdown, JobPhase } from '../types'
 import { PHASE_LABEL } from '../phases'
 import { SpeedChart, type SpeedSample } from './SpeedChart'
 import { RingGauge } from './RingGauge'
+import { speedStats } from '../speedStats'
 import { webglAvailable } from './ring/ringRenderer'
 import { JobSteps, type JobStep } from './JobSteps'
 import { ChangeBreakdown } from './ChangeBreakdown'
@@ -123,6 +124,7 @@ export const JobView = memo(function JobView({
   const ringDrawn = webglAvailable()
   // The whole copy for the ring, which can show more than the last minute.
   const history = useMemo(() => (coarse.length > 0 ? [...coarse, ...samples] : samples), [coarse, samples])
+  const stats = useMemo(() => (advanced ? speedStats(history) : null), [advanced, history])
 
   return (
     <div className="job-view">
@@ -198,6 +200,9 @@ export const JobView = memo(function JobView({
             <Stat label="Transferred" value={formatBytes(bytesDone)} />
             <Stat label="Total" value={formatBytes(bytesTotal)} />
             <Stat label="Speed, last 10 s" value={formatSpeed(speed10s)} />
+            {stats && <Stat label="Average so far" value={formatSpeed(stats.average)} />}
+            {stats?.fastest != null && <Stat label="Fastest" value={formatSpeed(stats.fastest)} />}
+            {stats?.slowest != null && <Stat label="Slowest" value={formatSpeed(stats.slowest)} />}
             <Stat label="Files" value={`${formatCount(filesDone)} / ${formatCount(filesTotal)}`} />
             {itemsToDelete > 0 && (
               <Stat

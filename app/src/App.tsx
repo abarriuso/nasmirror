@@ -571,6 +571,8 @@ export default function App() {
     setView({ kind: 'list' })
   }
   const section = view.kind === 'history' ? 'history' : 'jobs'
+  // The whole run's speed for its results: the older part in buckets, then the rest.
+  const resultSpeed = useMemo(() => [...job.coarse, ...job.samples], [job.coarse, job.samples])
   // A new screen fades in; the same screen with new numbers does not.
   const screenKey = view.kind === 'preview' ? `preview-${view.jobId}` : view.kind
   // Each screen opens at its top, not where the last one was scrolled to.
@@ -716,6 +718,7 @@ export default function App() {
             steps={job.steps}
             planned={job.planned}
             copied={job.copied}
+            speed={resultSpeed}
             onClose={goToList}
             onOpenLogDir={() => api.openLogDir()}
           />
