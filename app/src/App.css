@@ -439,6 +439,220 @@ input[type='radio'] {
   border-top: 1px solid var(--line);
 }
 
+/* ── Home: where the backups stand ───────────────────────────────
+   One sentence, the numbers behind it, and a month of activity drawn as
+   the ring draws a minute: thin bars, height for what was copied. */
+.home {
+  padding-bottom: var(--sp-6);
+}
+.home__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.home__state i,
+.status-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.home__state--ok i,
+.status-dot--ok {
+  background: var(--success);
+}
+.home__state--warn i,
+.status-dot--warn {
+  background: var(--warning);
+}
+.home__state--error i,
+.status-dot--error {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(240, 80, 110, 0.16);
+}
+.home__headline {
+  margin-top: var(--sp-3);
+  max-width: 26ch;
+  font-weight: 300;
+  font-size: var(--fs-h1);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.home__sub {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+.home__sub--error {
+  color: var(--danger);
+}
+.home__sub--warn {
+  color: var(--warning);
+}
+.home__attention {
+  list-style: none;
+  margin: var(--sp-5) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.home__issue {
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--warning);
+}
+.home__issue--error {
+  border-left-color: var(--danger);
+}
+.home__issue b {
+  color: var(--text);
+  font-weight: 500;
+}
+.home__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: var(--sp-7);
+  margin-top: var(--sp-6);
+}
+.home__stats {
+  display: flex;
+  gap: var(--sp-6);
+  margin: 0;
+}
+.home__stats dt {
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.home__stats dd {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-2xl);
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home__stats dd span {
+  margin-left: var(--sp-1);
+  font-size: var(--fs-xs);
+  letter-spacing: 0;
+  color: var(--subtle);
+}
+
+.activity {
+  margin: 0;
+  min-width: 0;
+}
+.activity__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 64px;
+}
+.activity__day {
+  position: relative;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.activity__bar {
+  display: block;
+  min-height: 0;
+  background: linear-gradient(to top, #6f6c65, #d9d6ce);
+  transition: background var(--transition);
+}
+.activity__day--idle .activity__bar {
+  background: none;
+}
+/* Every day has a foot, so empty days still mark the month. */
+.activity__mark {
+  display: block;
+  height: 2px;
+  margin-top: 3px;
+  background: var(--border);
+}
+.activity__day--warn .activity__mark {
+  background: var(--warning);
+}
+.activity__day--error .activity__mark {
+  background: var(--danger);
+}
+.activity__day:hover .activity__bar {
+  background: var(--text);
+}
+.activity__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+
+.screen-head--section {
+  align-items: center;
+  margin-bottom: var(--sp-3);
+}
+.section-title {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.section-title span {
+  margin-left: var(--sp-1);
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* A job's last runs: the same bars, small. */
+.run-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 28px;
+}
+.run-strip__run {
+  width: 4px;
+  background: #8a877e;
+}
+.run-strip__run--warn {
+  background: var(--warning);
+}
+.run-strip__run--error {
+  background: var(--danger);
+}
+.run-strip__run:last-child {
+  background: var(--text);
+}
+.run-strip__run--error:last-child {
+  background: var(--danger);
+}
+.profile-card__health {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-card__health--error {
+  color: var(--danger);
+}
+.profile-card__main strong {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
 /* ── Job list ─────────────────────────────────────────────────── */
 .profile-cards {
   list-style: none;
@@ -449,7 +663,7 @@ input[type='radio'] {
 .profile-card {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--sp-5);
   padding: var(--sp-5) 0;
@@ -1245,10 +1459,14 @@ input[type='radio'] {
     gap: var(--sp-5);
   }
   .profile-card {
-    grid-template-columns: 32px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .profile-card__actions {
-    grid-column: 2;
+    grid-column: 1 / -1;
+  }
+  .home__body {
+    grid-template-columns: 1fr;
+    gap: var(--sp-5);
   }
   .history__item {
     flex-direction: column;
