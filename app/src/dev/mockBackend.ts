@@ -116,6 +116,16 @@ let history: HistoryEntry[] = (() => {
         files_copied: Math.round(bytes / (1.4 * MB)),
         bytes_copied: Math.round(bytes),
         has_log: true,
+        // The NAS has got slower these last days; the USB drive fills by
+        // about 3.4 GB a day (full in some six weeks).
+        copy_secs: bytes > 0 ? bytes / ((p.id === 'photos' && day < 4 ? 35 : 110) * MB) : null,
+        free_bytes:
+          outcome === 'failed'
+            ? null
+            : p.id === 'docs'
+              ? Math.round(143.4 * GB + day * 3.4 * GB)
+              : Math.round(8 * 1024 ** 4 * 0.31),
+        total_bytes: outcome === 'failed' ? null : (p.destination.startsWith('\\\\') ? 8 : 2) * 1024 ** 4,
       })
     }
   }

@@ -221,6 +221,11 @@ export interface HistoryEntry {
   bytes_copied: number
   /** Whether the run wrote a log that can be shown. */
   has_log: boolean
+  /** How long the copy itself took, without waking, connecting or scanning (robocopy jobs). */
+  copy_secs?: number | null
+  /** The destination's free and total bytes when the run ended, when they could be read. */
+  free_bytes?: number | null
+  total_bytes?: number | null
 }
 
 export interface ProgressSample {

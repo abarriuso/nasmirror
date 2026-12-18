@@ -644,6 +644,9 @@ input[type='radio'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.profile-card__health--info {
+  color: var(--muted);
+}
 .profile-card__health--error {
   color: var(--danger);
 }

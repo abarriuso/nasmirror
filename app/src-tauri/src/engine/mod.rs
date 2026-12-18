@@ -516,6 +516,8 @@ pub async fn run_job(
     profile.destination = profile.destination.trim().to_string();
     let dry_run = req.dry_run;
 
+    // When the copy itself started, to measure its speed apart from the scan.
+    let mut copy_started: Option<Instant> = None;
     macro_rules! finish {
         ($outcome:expr, $summary:expr, $error:expr, $log_path:expr) => {{
             let log_path: String = $log_path;
@@ -529,7 +531,8 @@ pub async fn run_job(
             };
             // Dry runs copy nothing, so they are not recorded in history.
             if !dry_run {
-                crate::history::record(Path::new(&result.log_path), &profile, &result);
+                let copy_secs = copy_started.map(|t| t.elapsed().as_secs_f64());
+                crate::history::record(Path::new(&result.log_path), &profile, &result, copy_secs);
             }
             emit(JobEvent::Finished {
                 job_id: job_id.clone(),
@@ -697,7 +700,7 @@ pub async fn run_job(
             ..result
         };
         if !dry_run {
-            crate::history::record(Path::new(&result.log_path), &profile, &result);
+            crate::history::record(Path::new(&result.log_path), &profile, &result, None);
         }
         emit(JobEvent::Finished {
             job_id: job_id.clone(),
@@ -908,6 +911,7 @@ pub async fn run_job(
     }
 
     // ── Copy ─────────────────────────────────────────────────────
+    copy_started = Some(Instant::now());
     phase(
         JobPhase::Copying,
         robocopy::copy_command_line(

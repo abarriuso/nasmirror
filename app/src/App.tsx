@@ -33,6 +33,7 @@ import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import { HomeOverview, RunStrip } from './components/HomeOverview'
 import { EndpointLine, WakeButton } from './components/Endpoints'
 import { useEndpoints } from './endpoints'
+import { jobInsights } from './insights'
 import { jobHealth } from './home'
 import { useNow } from './useNow'
 import {
@@ -777,6 +778,11 @@ function ProfileList({
   const { endpoints, refresh: refreshEndpoints } = useEndpoints(paths, !loading)
   // Each job's runs read once per change, not on every keystroke in a password field.
   const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
+  // What the runs say about each destination: when it fills up, whether it got slow.
+  const insights = useMemo(
+    () => new Map(profiles.map((p) => [p.id, jobInsights(p, history, now, endpoints.get(p.destination)?.free_bytes ?? null)])),
+    [profiles, history, now, endpoints],
+  )
 
   const closePasswords = () => {
     setRunningPasswordFor(null)
@@ -861,6 +867,11 @@ function ProfileList({
                   {health.detail}
                 </span>
               )}
+              {insights.get(p.id)!.map((i) => (
+                <span key={i.text} className={`profile-card__health profile-card__health--${i.tone}`} title={i.text}>
+                  {i.text}
+                </span>
+              ))}
             </div>
             <RunStrip health={health} />
             <div className="profile-card__actions">
