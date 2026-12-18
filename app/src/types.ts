@@ -71,6 +71,40 @@ export interface DiskHealth {
   removable: boolean
 }
 
+/** How far a check of the backup has got. Mirrors verify.rs. */
+export interface VerifyProgress {
+  files_done: number
+  files_total: number
+  bytes_done: number
+  bytes_total: number
+  /** The file being read; empty while the source is listed. */
+  current: string
+  /** Files listed in the source so far. */
+  listed: number
+}
+
+/** What a check of a direct copy found. Mirrors verify.rs. */
+export interface VerifyReport {
+  sampled: boolean
+  files_in_source: number
+  files_checked: number
+  bytes_checked: number
+  /** Same size and date as the source, other content: the backup's copy went bad. */
+  differ: string[]
+  differ_count: number
+  missing: string[]
+  missing_count: number
+  unreadable: string[]
+  unreadable_count: number
+  /** Changed in the source after the copy: copied next time. */
+  changed_since: number
+}
+
+export type VerifyOutcome =
+  | { kind: 'files'; report: VerifyReport }
+  | { kind: 'restic'; full: boolean }
+  | { kind: 'cancelled' }
+
 /** Where a job's destination drive is now (locate_destination). */
 export type DriveWhereabouts =
   | { state: 'in_place' }

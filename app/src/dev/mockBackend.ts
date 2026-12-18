@@ -39,6 +39,8 @@ function profile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'source' | 
 /** The USB drive E:, ejected from a card and plugged back in a few seconds later. */
 const BACKUP_DRIVE = { serial: 0xb0b, label: 'BACKUP' }
 let usbEjectedUntil = 0
+/** Checks of a backup running, by id, to stop them. */
+const verifications = new Map<string, () => void>()
 
 let profiles: Profile[] = [
   profile({
@@ -521,6 +523,63 @@ export function installMockBackend() {
               reject('Wake-on-LAN cancelled')
             })
           })
+        }
+        case 'verify_copy': {
+          const p = a.profile as Profile
+          const id = String(a.verifyId)
+          const full = Boolean(a.full)
+          if (p.destination.startsWith('\\\\') && !nasAwake) return Promise.reject(new Error('the NAS did not answer'))
+          if (p.engine === 'restic') return new Promise((r) => setTimeout(() => r({ kind: 'restic', full }), 2500))
+          const files = full ? 4318 : 1000
+          const bytes = full ? TOTAL_BYTES : 1.9 * GB
+          return new Promise((resolve) => {
+            let step = 0
+            const stop = () => {
+              window.clearInterval(timer)
+              resolve({ kind: 'cancelled' })
+            }
+            verifications.set(id, stop)
+            const timer = window.setInterval(() => {
+              step++
+              const f = Math.min(1, step / 25)
+              void emit('verify-progress', {
+                verify_id: id,
+                files_done: Math.round(files * f),
+                files_total: step < 3 ? 0 : files,
+                bytes_done: Math.round(bytes * f),
+                bytes_total: step < 3 ? 0 : bytes,
+                current: `2025\\IMG_${1000 + step}.jpg`,
+                listed: step < 3 ? step * 1500 : 4318,
+              })
+              if (f < 1) return
+              window.clearInterval(timer)
+              verifications.delete(id)
+              // The music job's backup has gone bad in places.
+              const bad = p.id === 'music'
+              resolve({
+                kind: 'files',
+                report: {
+                  sampled: !full,
+                  files_in_source: 4318,
+                  files_checked: files - (bad ? 1 : 0),
+                  bytes_checked: Math.round(bytes),
+                  differ: bad ? ['Albums\\Live 1998\\03 Intro.flac', 'Albums\\Blue\\07.flac'] : [],
+                  differ_count: bad ? 2 : 0,
+                  missing: bad ? ['Singles\\2021\\Summer.mp3'] : [],
+                  missing_count: bad ? 1 : 0,
+                  unreadable: [],
+                  unreadable_count: 0,
+                  changed_since: 12,
+                },
+              })
+            }, 160)
+          })
+        }
+        case 'cancel_verify': {
+          const stop = verifications.get(String(a.verifyId))
+          verifications.delete(String(a.verifyId))
+          stop?.()
+          return !!stop
         }
         case 'locate_destination':
           return { state: mockEndpoint(String((a.profile as Profile).destination)).reachable ? 'in_place' : 'missing' }

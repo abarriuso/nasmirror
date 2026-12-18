@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { describeEndpoint } from '../endpoints'
 import { useAdvanced } from '../mode'
+import { formatAgo } from '../home'
+import { formatBytes, formatCount } from '../format'
+import type { Verification } from '../verify'
 import type { DriveWhereabouts, EndpointStatus, Profile, WakeOutcome } from '../types'
 
 /** "Destination: nas online · 2.48 TB free of 8.00 TB". */
@@ -224,5 +227,92 @@ export function EjectButton({
         </span>
       )}
     </span>
+  )
+}
+
+/**
+ * The job's last check of its backup, or the one running: how far it has
+ * got, or what it found, with the files that differ in the details.
+ */
+export function VerifyStatus({
+  verification,
+  now,
+  onStop,
+}: {
+  verification: Verification | undefined
+  now: number
+  onStop: () => void
+}) {
+  const advanced = useAdvanced()
+  if (!verification) return null
+  if (verification.state === 'running') {
+    const p = verification.progress
+    const text = !p
+      ? 'Starting the check…'
+      : p.files_total === 0
+        ? `Listing the source… ${formatCount(p.listed)} files`
+        : `Checking ${formatCount(p.files_done)} of ${formatCount(p.files_total)} files · ${formatBytes(p.bytes_done)} of ${formatBytes(p.bytes_total)}`
+    return (
+      <span className="verify verify--running" role="status">
+        <span className="profile-card__health profile-card__health--info" title={p?.current || undefined}>
+          {text}
+        </span>
+        <button type="button" className="quiet" onClick={onStop}>
+          Stop
+        </button>
+      </span>
+    )
+  }
+  const ago = formatAgo(now - verification.at)
+  if (verification.state === 'failed') {
+    return (
+      <span className="profile-card__health profile-card__health--error" title={verification.error}>
+        The check could not run: {verification.error}
+      </span>
+    )
+  }
+  const r = verification.report
+  const lists = r && (r.differ.length > 0 || r.missing.length > 0 || r.unreadable.length > 0)
+  return (
+    <span className="verify">
+      <span
+        className={`profile-card__health profile-card__health--${verification.ok ? 'info' : 'error'}`}
+        title={verification.summary}
+      >
+        Verified {ago}: {verification.ok ? (advanced ? verification.summary.replace(/^Checked /, '') : 'the backup matches the source') : verification.summary.replace(/^Checked [^:]*: /, '')}
+      </span>
+      {lists && (
+        <details className="verify__details">
+          <summary>Which files</summary>
+          <FileList title="Differ from the source (the backup's copy is damaged or was changed)" files={r.differ} count={r.differ_count} />
+          <FileList title="Missing from the backup" files={r.missing} count={r.missing_count} />
+          <FileList title="Could not be read" files={r.unreadable} count={r.unreadable_count} />
+          {r.differ_count > 0 && (
+            <p className="verify__hint">
+              The copy does not replace these by itself, as their size and date match the source. To repair
+              them, check that the source&apos;s files open well, delete the damaged ones from the backup, and run
+              the job: it copies them again.
+            </p>
+          )}
+        </details>
+      )}
+    </span>
+  )
+}
+
+function FileList({ title, files, count }: { title: string; files: string[]; count: number }) {
+  if (count === 0) return null
+  return (
+    <div className="verify__list">
+      <p>{title}</p>
+      <ul>
+        {files.map((f) => (
+          <li key={f}>
+            <code>{f}</code>
+          </li>
+        ))}
+        {count > files.length && <li>and {formatCount(count - files.length)} more</li>}
+      </ul>
+    </div>
   )
 }

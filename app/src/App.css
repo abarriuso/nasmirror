@@ -644,6 +644,38 @@ input[type='radio'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.verify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  min-width: 0;
+}
+.verify .profile-card__health {
+  min-width: 0;
+}
+.verify__details {
+  flex-basis: 100%;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.verify__details summary {
+  cursor: pointer;
+}
+.verify__list p {
+  margin: var(--sp-2) 0 var(--sp-1);
+  color: var(--text);
+}
+.verify__list ul {
+  margin: 0;
+  padding-left: var(--sp-4);
+  max-height: 12em;
+  overflow: auto;
+}
+.verify__hint {
+  margin: var(--sp-2) 0 0;
+}
 .profile-card__health--plugged {
   color: var(--accent);
 }

@@ -31,7 +31,8 @@ import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
 import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import { HomeOverview, RunStrip } from './components/HomeOverview'
-import { DriveNotice, EjectButton, EndpointLine, WakeButton } from './components/Endpoints'
+import { DriveNotice, EjectButton, EndpointLine, VerifyStatus, WakeButton } from './components/Endpoints'
+import { useVerifications } from './verify'
 import { useEndpoints } from './endpoints'
 import { jobInsights } from './insights'
 import { jobHealth } from './home'
@@ -773,6 +774,10 @@ function ProfileList({
   onRun: (p: Profile, password: string, resticPassword: string) => void
 }) {
   const [runningPasswordFor, setRunningPasswordFor] = useState<Profile | null>(null)
+  // What the passwords are asked for: running the job, or checking its backup.
+  const [passwordsTo, setPasswordsTo] = useState<'run' | 'verify' | 'verify_full'>('run')
+  const { verifications, start: startVerify, stop: stopVerify } = useVerifications()
+  const advanced = useAdvanced()
   const [password, setPassword] = useState('')
   const [resticPassword, setResticPassword] = useState('')
   // "2 h ago" moves on while the list is open.
@@ -795,9 +800,23 @@ function ProfileList({
     setResticPassword('')
   }
   const runWithPasswords = (p: Profile) => {
+    if (passwordsTo !== 'run') {
+      startVerify(p, passwordsTo === 'verify_full', password, resticPassword)
+      closePasswords()
+      return
+    }
     if (busy) return
     onRun(p, password, resticPassword)
     closePasswords()
+  }
+  /** Checks the job's backup, asking for its passwords first if it has any. */
+  const verify = (p: Profile, full: boolean) => {
+    if (p.credentials || p.engine === 'restic') {
+      setPasswordsTo(full ? 'verify_full' : 'verify')
+      setRunningPasswordFor(p)
+    } else {
+      startVerify(p, full, '', '')
+    }
   }
   // Enter runs the job from either password field; Escape backs out.
   const passwordKeys = (p: Profile) => (e: KeyboardEvent<HTMLInputElement>) => {
@@ -873,6 +892,7 @@ function ProfileList({
                 </span>
               )}
               <DriveNotice profile={p} status={endpoints.get(p.destination)} onProfiles={onProfiles} />
+              <VerifyStatus verification={verifications.get(p.id)} now={now} onStop={() => stopVerify(p.id)} />
               {endpoints.get(p.destination)?.reachable && now - (plugged.get(p.destination) ?? -Infinity) < 10 * 60_000 && (
                 <span className="profile-card__health profile-card__health--plugged">
                   The drive was just plugged in: start the copy now?
@@ -908,8 +928,12 @@ function ProfileList({
                       onKeyDown={passwordKeys(p)}
                     />
                   )}
-                  <button className="primary" disabled={busy} onClick={() => runWithPasswords(p)}>
-                    {p.engine === 'restic' ? 'Back up' : 'Preview'}
+                  <button
+                    className="primary"
+                    disabled={busy && passwordsTo === 'run'}
+                    onClick={() => runWithPasswords(p)}
+                  >
+                    {passwordsTo !== 'run' ? 'Check' : p.engine === 'restic' ? 'Back up' : 'Preview'}
                   </button>
                   <button type="button" onClick={closePasswords}>
                     Cancel
@@ -920,6 +944,7 @@ function ProfileList({
                   disabled={busy}
                   onClick={() => {
                     if (p.credentials || p.engine === 'restic') {
+                      setPasswordsTo('run')
                       setRunningPasswordFor(p)
                     } else {
                       onRun(p, '', '')
@@ -928,6 +953,32 @@ function ProfileList({
                 >
                   Start
                 </button>
+              )}
+              {verifications.get(p.id)?.state !== 'running' && runningPasswordFor?.id !== p.id && (
+                <>
+                  <button
+                    type="button"
+                    className="quiet"
+                    title={
+                      p.engine === 'restic'
+                        ? 'Have restic read back 5% of the backup and check it against its hashes'
+                        : 'Read a random sample of the backup and compare it byte for byte with the source'
+                    }
+                    onClick={() => verify(p, false)}
+                  >
+                    Verify
+                  </button>
+                  {advanced && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      title="Read the whole backup and compare every file: on a large one this takes hours"
+                      onClick={() => verify(p, true)}
+                    >
+                      Verify all
+                    </button>
+                  )}
+                </>
               )}
               <EjectButton status={endpoints.get(p.destination)} disabled={busy} onDone={refreshEndpoints} />
               {p.wake_on_lan && (

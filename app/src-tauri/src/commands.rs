@@ -165,6 +165,141 @@ pub async fn endpoint_status(path: String) -> crate::endpoints::EndpointStatus {
 /// Wakes the device of a job (its Wake-on-LAN settings) without copying
 /// anything, and waits for it to answer as a copy would. `wake_id` names
 /// the wait, for `cancel_wake`.
+/// Copy checks running, by id, to stop them.
+#[derive(Default)]
+pub struct VerifyRegistry {
+    pub runs: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct VerifyProgressEvent {
+    verify_id: String,
+    #[serde(flatten)]
+    progress: crate::verify::VerifyProgress,
+}
+
+/// How a check of the backup went.
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VerifyOutcome {
+    /// A direct copy, file by file.
+    Files { report: crate::verify::VerifyReport },
+    /// A restic repository, checked by restic: it found nothing wrong.
+    Restic { full: bool },
+    /// Stopped before the end.
+    Cancelled,
+}
+
+/// When the job last copied with success, from its history.
+fn last_good_copy(profile: &Profile) -> Option<std::time::SystemTime> {
+    let entry = crate::history::list(&profiles::log_dir()).into_iter().find(|e| {
+        e.profile_id == profile.id
+            && matches!(
+                e.outcome,
+                Some(Outcome::Success | Outcome::SuccessWithMismatches | Outcome::CompletedWithErrors)
+            )
+    })?;
+    let at = chrono::NaiveDateTime::parse_from_str(&entry.finished_at, "%Y-%m-%d %H:%M:%S").ok()?;
+    Some(at.and_local_timezone(chrono::Local).earliest()?.into())
+}
+
+/// Checks that the backup holds what the source holds: a direct copy read
+/// back and compared byte for byte (a sample, or everything with `full`),
+/// a restic repository checked by restic. Reports progress as
+/// `verify-progress` events while it runs.
+#[tauri::command]
+pub async fn verify_copy(
+    app: AppHandle,
+    registry: State<'_, VerifyRegistry>,
+    mut profile: Profile,
+    password: Option<String>,
+    restic_password: Option<String>,
+    full: bool,
+    verify_id: String,
+) -> Result<VerifyOutcome, String> {
+    use crate::drives::Whereabouts;
+    match crate::drives::locate(&profile.destination, profile.destination_volume.as_ref()) {
+        Whereabouts::InPlace => {}
+        Whereabouts::Moved { destination } => profile.destination = destination,
+        Whereabouts::Replaced { .. } | Whereabouts::Missing => {
+            return Err("the backup drive is not plugged in".into());
+        }
+    }
+    let share = profile.credentials.as_ref().and_then(|_| {
+        crate::engine::share_root(&profile.destination)
+            .or_else(|| crate::engine::share_root(&profile.source))
+    });
+    if let (Some(share), Some(creds)) = (&share, &profile.credentials) {
+        let (share, user, password) = (share.clone(), creds.user.clone(), password.unwrap_or_default());
+        let connect = tokio::task::spawn_blocking(move || {
+            crate::engine::netuse::connect(&share, &user, &password)
+        });
+        match tokio::time::timeout(std::time::Duration::from_secs(20), connect).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(e))) => return Err(e.to_string()),
+            _ => return Err("the NAS did not answer".into()),
+        }
+    }
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    registry
+        .runs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(verify_id.clone(), cancel.clone());
+
+    let outcome = if profile.engine == crate::engine::types::Engine::Restic {
+        let password = restic_password.unwrap_or_default();
+        let subset = (!full).then_some("5%");
+        crate::engine::restic::check(&profile.destination, &password, subset)
+            .await
+            .map(|()| VerifyOutcome::Restic { full })
+            .map_err(|e| e.to_string())
+    } else {
+        let last_copy = last_good_copy(&profile);
+        let id = verify_id.clone();
+        let stop = cancel.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::verify::verify(
+                std::path::Path::new(&profile.source),
+                std::path::Path::new(&profile.destination),
+                &profile.advanced,
+                full,
+                last_copy,
+                &stop,
+                |progress| {
+                    let _ = app.emit(
+                        "verify-progress",
+                        VerifyProgressEvent { verify_id: id.clone(), progress: progress.clone() },
+                    );
+                },
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map(|r| match r {
+            Some(report) => VerifyOutcome::Files { report },
+            None => VerifyOutcome::Cancelled,
+        })
+    };
+    registry.runs.lock().unwrap_or_else(|e| e.into_inner()).remove(&verify_id);
+    if let Some(share) = &share {
+        crate::engine::netuse::disconnect(share);
+    }
+    outcome
+}
+
+#[tauri::command]
+pub fn cancel_verify(registry: State<'_, VerifyRegistry>, verify_id: String) -> bool {
+    match registry.runs.lock().unwrap_or_else(|e| e.into_inner()).get(&verify_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::SeqCst);
+            true
+        }
+        None => false,
+    }
+}
+
 /// Where a job's destination drive is now, for its card (see `drives::locate`).
 #[derive(serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

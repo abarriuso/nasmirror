@@ -4,6 +4,7 @@ pub mod endpoints;
 pub mod engine;
 pub mod history;
 pub mod profiles;
+pub mod verify;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -23,6 +24,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(commands::JobRegistry::default())
         .manage(commands::WakeRegistry::default())
+        .manage(commands::VerifyRegistry::default())
         .setup(|app| {
             #[cfg(windows)]
             {
@@ -56,6 +58,8 @@ pub fn run() {
             commands::locate_destination,
             commands::adopt_destination_drive,
             commands::eject_drive,
+            commands::verify_copy,
+            commands::cancel_verify,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
