@@ -4,6 +4,50 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- A guard against ransomware. Before copying, the scan looks for what
+  encrypted files leave behind: extensions ransomware gives them, ransom
+  notes in several folders, files renamed with an extra extension, an
+  extension no program uses on most of the copy, and far more changed files
+  than the job usually copies. The preview then asks for an explicit yes,
+  and a scheduled run refuses to copy, so the good copy in the backup is
+  not replaced by encrypted files.
+- The preview compares what the copy adds with the room left on the
+  destination, and asks before a copy that cannot fit; a scheduled run
+  refuses it.
+- Each job card forecasts when its destination will be full at the rate it
+  has been filling, and warns when copies to it have become much slower
+  than before (a failing disk, a cable or port at a lower speed, a network
+  link gone bad).
+- Verify a backup from its card: a random sample, or in Advanced mode every
+  file, read back and compared byte for byte with the source. It finds
+  files that went bad in the backup while keeping their size and date,
+  which a copy never replaces by itself, and lists them with the files
+  missing from the backup. A versioned (restic) job has restic read back
+  part or all of its data. The last verdict stays on the card.
+- A USB drive is known by its volume, not its letter. Plugged in under
+  another letter, the copy finds it; with another drive at its letter, the
+  copy refuses to write (or delete) on it, and the card offers to make that
+  drive the job's new one.
+- The card warns when the destination disk reports a problem (its SMART
+  verdict), names the disk in Advanced mode, ejects a removable drive, and
+  offers to start the copy when the drive is plugged in while the window is
+  open. A job can also eject its drive by itself after a good copy.
+- Copy files that are open in other programs (an Outlook .pst, a database)
+  from a shadow copy of the source's drive. Needs NASMirror to run as
+  administrator, as a scheduled task can ("Run with highest privileges").
+- Wake a job's NAS without copying, and see on each card whether its NAS
+  answers or its drive is plugged in, and the room left on it.
+- The average, fastest and slowest speed of a copy, while it runs and in
+  its results.
+- Settings for the ring: its frame rate (the display's own by default, or
+  60 or 30 a second) and its quality.
+
+### Changed
+- Screens open at once, the History screen included, and the ring is drawn
+  in step with the display's refresh rate.
+- The ring's bars no longer shimmer (moiré) and it uses less of the GPU.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added
