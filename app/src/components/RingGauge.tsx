@@ -1,6 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { createRingRenderer, webglAvailable, type RingRenderer, type RingSpot } from './ring/ringRenderer'
 import { BARS } from './ring/ringShader'
+import {
+  FPS_OPTIONS,
+  QUALITY_OPTIONS,
+  loadRingSettings,
+  saveRingSettings,
+  type RingSettings,
+} from './ring/ringSettings'
 import type { SpeedSample } from './speedChartRenderer'
 import { formatPerSecond } from '../chartMath'
 import { formatSpeed } from '../format'
@@ -178,6 +185,11 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
   // The clock the reading is taken at: set with the pointer, not in render.
   const [nowMs, setNowMs] = useState(0)
   const [span, setSpanState] = useState<Span>(savedSpan)
+  const [settings, setSettingsState] = useState<RingSettings>(loadRingSettings)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsRef = useRef<HTMLDivElement>(null)
+  // From the latest settings, not this render's: two quick clicks keep both.
+  const changeSettings = (patch: Partial<RingSettings>) => setSettingsState((prev) => ({ ...prev, ...patch }))
   const spanInfo = SPANS.find((x) => x.id === span)!
   const setSpan = (next: Span) => {
     setSpanState(next)
@@ -187,6 +199,8 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
       // Not kept: fine.
     }
   }
+  // Read once at start; later changes go to the running renderer.
+  const settingsAtStart = useRef(settings)
   // Read every frame, so new numbers never restart the renderer.
   const inputRef = useRef({ samples: samples as readonly SpeedSample[], progress, span })
   useLayoutEffect(() => {
@@ -196,15 +210,19 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
   useEffect(() => {
     const canvas = canvasRef.current
     if (!drawable || !canvas) return
-    const renderer = createRingRenderer(canvas, () => {
-      const { samples: s, progress: p, span: sp } = inputRef.current
-      return {
-        samples: s,
-        progress: p,
-        windowMs: spanMs(sp, s, Date.now()),
-        ticks: SPANS.find((x) => x.id === sp)!.ticks,
-      }
-    })
+    const renderer = createRingRenderer(
+      canvas,
+      () => {
+        const { samples: s, progress: p, span: sp } = inputRef.current
+        return {
+          samples: s,
+          progress: p,
+          windowMs: spanMs(sp, s, Date.now()),
+          ticks: SPANS.find((x) => x.id === sp)!.ticks,
+        }
+      },
+      settingsAtStart.current,
+    )
     if (!renderer) {
       setDrawable(false)
       return
@@ -215,6 +233,29 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
       renderer.destroy()
     }
   }, [drawable])
+
+  useEffect(() => {
+    settingsAtStart.current = settings
+    rendererRef.current?.setSettings(settings)
+    saveRingSettings(settings)
+  }, [settings])
+
+  // The settings close on a click elsewhere or Escape.
+  useEffect(() => {
+    if (!settingsOpen) return
+    const onDown = (e: globalThis.PointerEvent) => {
+      if (!settingsRef.current?.contains(e.target as Node)) setSettingsOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [settingsOpen])
 
   // The minute moves under a still pointer: read it again a few times a second.
   useEffect(() => {
@@ -304,22 +345,93 @@ export const RingGauge = memo(function RingGauge({ samples, progress, totals, fa
           <i className="ring__key-avg" aria-hidden="true" />
           Average
         </span>
-        <span className="ring__spans" role="radiogroup" aria-label="How much time the ring shows">
-          {SPANS.map((x) => (
+        <span className="ring__controls">
+          <span className="ring__spans" role="radiogroup" aria-label="How much time the ring shows">
+            {SPANS.map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                role="radio"
+                aria-checked={span === x.id}
+                className="mode-switch__option"
+                title={x.hint}
+                onClick={() => setSpan(x.id)}
+              >
+                {x.label}
+              </button>
+            ))}
+          </span>
+          <div className="ring-settings" ref={settingsRef}>
             <button
-              key={x.id}
               type="button"
-              role="radio"
-              aria-checked={span === x.id}
-              className="mode-switch__option"
-              title={x.hint}
-              onClick={() => setSpan(x.id)}
+              className="ring-settings__toggle"
+              aria-expanded={settingsOpen}
+              aria-haspopup="true"
+              title="How the ring is drawn"
+              onClick={() => setSettingsOpen((open) => !open)}
             >
-              {x.label}
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                <path d="M2 4h7M13 4h1M2 12h1M7 12h7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+                <circle cx="11" cy="4" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.2" />
+                <circle cx="5" cy="12" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.2" />
+              </svg>
+              <span className="sr-only">Ring settings</span>
             </button>
-          ))}
+            {settingsOpen && (
+              <div className="ring-settings__panel" role="group" aria-label="Ring settings">
+                <p className="ring-settings__note">The ring is a detail: turn it down if the computer works hard.</p>
+                <SettingRow
+                  label="Frame rate"
+                  options={FPS_OPTIONS}
+                  value={settings.fps}
+                  onChange={(fps) => changeSettings({ fps })}
+                />
+                <SettingRow
+                  label="Quality"
+                  options={QUALITY_OPTIONS}
+                  value={settings.quality}
+                  onChange={(quality) => changeSettings({ quality })}
+                />
+              </div>
+            )}
+          </div>
         </span>
       </figcaption>
     </figure>
   )
 })
+
+/** One setting of the ring: a label and its choices, one chosen. */
+function SettingRow<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: { id: T; label: string; hint: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="ring-settings__row">
+      <span className="ring-settings__label">{label}</span>
+      <span className="ring-settings__options" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            className="mode-switch__option"
+            title={o.hint}
+            onClick={() => onChange(o.id)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </span>
+      <span className="ring-settings__hint">{options.find((o) => o.id === value)?.hint}</span>
+    </div>
+  )
+}

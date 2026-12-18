@@ -17,10 +17,11 @@
  *   uRes   the drawing buffer's size in pixels
  *   uTime  seconds, for the grain
  *   uHover where the pointer is around the ring, 0 to 1; below 0 when it is not on it
+ *   uRays  the most rays a pixel may cast where the bars crowd (the quality setting)
  */
 
 /** Bars round the ring: keep in step with the renderer. */
-export const BARS = 288
+export const BARS = 144
 /**
  * The bar count the ring's proportions were drawn for: the bars, their
  * bevel, the slot at twelve and the warm glow of the newest seconds all
@@ -30,7 +31,24 @@ const DESIGN_BARS = 144
 
 export const VERTEX_SHADER = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.0,1.0);}'
 
-export const RING_SHADER = /* glsl */ `
+/**
+ * Most rays per pixel the shader can cast where the bars crowd (the far side, the grazing rim):
+ * one ray each would land on a bar or the gap beside it by chance, and the
+ * crown would shimmer in moiré. Kept low: only those pixels pay for it.
+ */
+export const MAX_RAYS = 4
+
+/**
+ * The ring's fragment shader. With screen-space derivatives (WebGL 1's
+ * OES_standard_derivatives, the caller enables it) each pixel measures how
+ * many bars it spans and casts more rays across them, spread along the
+ * direction they crowd in: anisotropic supersampling. Without, one ray.
+ */
+export function ringShader(derivatives: boolean): string {
+  return (derivatives ? '#extension GL_OES_standard_derivatives : enable\n#define AA 1\n' : '') + RING_BODY
+}
+
+const RING_BODY = /* glsl */ `
 precision highp float;
 uniform vec2 uRes;
 uniform sampler2D uData;
@@ -41,6 +59,7 @@ uniform float uAvg;
 uniform vec2 uTicks;
 uniform float uHover;
 uniform float uTime;
+uniform float uRays;
 
 // The page's background (#0C0C0B) in linear light before encode(): the canvas
 // has no edge against the page.
@@ -81,10 +100,10 @@ vec3 env(vec3 d){
 // Soft highlight roll-off, then gamma.
 vec3 encode(vec3 c){ c = c / (1.0 + 0.45 * c); return pow(c, vec3(1.0 / 2.2)); }
 
-void camera(vec3 target, float dist, float yaw, float pitch, float fl, out vec3 ro, out vec3 rd){
+void camera(vec2 px, vec3 target, float dist, float yaw, float pitch, float fl, out vec3 ro, out vec3 rd){
   ro = target + dist * vec3(cos(pitch) * sin(yaw), sin(pitch), cos(pitch) * cos(yaw));
   vec3 f = normalize(target - ro), r = normalize(cross(f, vec3(0.0, 1.0, 0.0))), u = cross(r, f);
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec2 uv = (px - 0.5 * uRes) / uRes.y;
   rd = normalize(f * fl + r * uv.x + u * uv.y);
 }
 
@@ -293,14 +312,18 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   return col;
 }
 
-void main(){
+// One ray through the point px of the buffer: its colour, encoded, and in
+// cell where it lands round the ring, in bars; below 0 off the ring.
+vec3 render(vec2 px, out float cell){
   vec3 ro, rd;
-  camera(vec3(0.0, 0.08, 0.0), 6.0, uCam.x, 0.62 + uCam.y, 2.3, ro, rd);
+  camera(px, vec3(0.0, 0.08, 0.0), 6.0, uCam.x, 0.62 + uCam.y, 2.3, ro, rd);
   vec3 col = BG;
+  cell = -1.0;
   float t = march(ro, rd);
   float tf = rd.y < 0.0 ? -ro.y / rd.y : -1.0;
   if (t > 0.0 && (tf < 0.0 || t < tf)) {
     vec3 p = ro + rd * t;
+    cell = uOf(p) * NB;
     col = shade(p, nrm(p), rd);
   } else if (tf > 0.0) {
     // The floor: contact shadow, a faint reflection, and the ring's own light.
@@ -315,6 +338,8 @@ void main(){
     float t2 = march(p + rr * 0.002, rr);
     if (t2 > 0.0) {
       vec3 q = p + rr * t2;
+      // The bars seen in the floor crowd as well.
+      cell = uOf(q) * NB;
       float fl = 0.04 + 0.96 * pow(1.0 - max(-rd.y, 0.0), 5.0);
       gDetail = 0.0;
       col += shade(q, nrm(q), rr) * (0.05 + 0.5 * fl) * exp(-t2 * 2.2);
@@ -331,7 +356,7 @@ void main(){
     float dn = length(p.xz - vec2(0.0, -RM));
     col += ORANGE * 0.16 * (0.4 + uNow) * exp(-dn * dn * 12.0);
     // The floor melts into the page before the canvas ends: no edge to see.
-    vec2 fc = min(gl_FragCoord.xy, uRes - gl_FragCoord.xy) / uRes.y;
+    vec2 fc = min(px, uRes - px) / uRes.y;
     col = mix(BG, col, smoothstep(0.0, 0.2, min(fc.x, fc.y)));
   }
   // Soft bloom round the two lights.
@@ -342,8 +367,43 @@ void main(){
   tl = max(dot(L2 - ro, rd), 0.0);
   float d2 = length(ro + rd * tl - L2);
   if (uProg > 0.0005 && (t < 0.0 || tl < t + 0.02)) col += ORANGE * 0.03 / (1.0 + d2 * d2 * 2500.0);
+  // Averaged after the roll-off: a glint in one ray cannot outshine the rest.
+  return encode(col);
+}
+
+// A change of cell across a pixel, the short way round the slot at twelve.
+float wrapCells(float d){ return mod(d + 0.5 * NB, NB) - 0.5 * NB; }
+
+void main(){
+  float cell;
+  vec3 c = render(gl_FragCoord.xy, cell);
+#ifdef AA
+  // How many bars this pixel spans, and the way they run across the screen.
+  vec2 g = vec2(wrapCells(dFdx(cell)), wrapCells(dFdy(cell)));
+  float span = length(g);
+  // Where a pixel spans a third of a bar or more, two rays a bar; below
+  // that one ray is enough. Beside a ray off the ring the change means
+  // nothing: two rays there, which smooths the ring's edge.
+  bool edge = span > 8.0;
+  float rays = cell < 0.0 ? 1.0 : edge ? 2.0 : span < 0.34 ? 1.0 : clamp(ceil(span * 2.0), 2.0, float(${MAX_RAYS}));
+  rays = min(rays, uRays);
+  if (rays > 1.0) {
+    // Spread across the pixel along the way the bars crowd, and only that
+    // way (anisotropic): 0, +1/n, -1/n, +2/n... round the pixel's centre.
+    vec2 dir = edge || span == 0.0 ? normalize(vec2(1.0, 1.0)) : g / span;
+    vec3 sum = c;
+    float ignored;
+    for (int i = 1; i < ${MAX_RAYS}; i++) {
+      if (float(i) >= rays) break;
+      float k = floor(float(i + 1) / 2.0);
+      float off = (mod(float(i), 2.0) == 1.0 ? k : -k) / rays;
+      sum += render(gl_FragCoord.xy + dir * off, ignored);
+    }
+    c = sum / rays;
+  }
+#endif
   // Film grain, a third of a step: no banding in the dark gradients.
-  vec3 c = encode(col) + (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 193.0) - 0.5) / 255.0;
+  c += (hash12(gl_FragCoord.xy + fract(uTime * 7.3) * 193.0) - 0.5) / 255.0;
   gl_FragColor = vec4(c, 1.0);
 }
 `

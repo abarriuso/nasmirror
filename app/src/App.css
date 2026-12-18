@@ -1059,6 +1059,74 @@ input[type='radio'] {
   font-size: var(--fs-xs);
   padding: var(--sp-1) var(--sp-2);
 }
+.ring__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* How the ring is drawn: a small panel that opens above the caption. */
+.ring-settings {
+  position: relative;
+  display: flex;
+}
+.ring-settings__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-1);
+  border: 0;
+  color: var(--subtle);
+}
+.ring-settings__toggle:hover,
+.ring-settings__toggle[aria-expanded='true'] {
+  color: var(--text);
+  border: 0;
+}
+.ring-settings__panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--sp-2));
+  z-index: 4;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-variant-numeric: normal;
+}
+.ring-settings__note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.ring-settings__row {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  row-gap: 2px;
+}
+.ring-settings__label {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ring-settings__options {
+  display: flex;
+  gap: var(--sp-1);
+}
+.ring-settings__options .mode-switch__option {
+  font-size: var(--fs-xs);
+  padding: var(--sp-1) var(--sp-2);
+}
+.ring-settings__hint {
+  grid-column: 2;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  line-height: 1.4;
+}
 
 .job-view__foot {
   position: sticky;
