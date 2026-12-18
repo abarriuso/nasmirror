@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { api, onJobEvent } from './api'
 import type {
@@ -28,6 +28,9 @@ import { notifyFinished } from './notify'
 import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
 import { FINE_MS, foldInto, type Bucket } from './speedHistory'
+import { HomeOverview, RunStrip } from './components/HomeOverview'
+import { jobHealth } from './home'
+import { useNow } from './useNow'
 import {
   copyProgress,
   formatBytes,
@@ -733,6 +736,10 @@ function ProfileList({
   const [runningPasswordFor, setRunningPasswordFor] = useState<Profile | null>(null)
   const [password, setPassword] = useState('')
   const [resticPassword, setResticPassword] = useState('')
+  // "2 h ago" moves on while the list is open.
+  const now = useNow(true, 60_000)
+  // Each job's runs read once per change, not on every keystroke in a password field.
+  const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
 
   const closePasswords = () => {
     setRunningPasswordFor(null)
@@ -752,9 +759,15 @@ function ProfileList({
 
   return (
     <div className="profile-list">
-      <div className="screen-head">
-        <h1 className="headline">
-Jobs</h1>
+      {!loading && profiles.length > 0 && <HomeOverview profiles={profiles} history={history} now={now} />}
+      <div className={`screen-head${profiles.length > 0 ? ' screen-head--section' : ''}`}>
+        {profiles.length > 0 ? (
+          <h2 className="section-title">
+            Jobs <span>{profiles.length}</span>
+          </h2>
+        ) : (
+          <h1 className="headline">Jobs</h1>
+        )}
         <button className="primary" onClick={onNew}>
           New job
         </button>
@@ -776,10 +789,15 @@ Jobs</h1>
         </div>
       )}
       <ul className="profile-cards" role="list">
-        {profiles.map((p) => (
+        {profiles.map((p) => {
+          const health = healths.get(p.id)!
+          return (
           <li key={p.id} className="profile-card">
             <div className="profile-card__main">
-              <strong>{p.name}</strong>
+              <strong>
+                <i className={`status-dot status-dot--${health.tone}`} aria-hidden="true" />
+                {p.name}
+              </strong>
               {/* One line each: on a single line a long source pushed the
                   destination out of sight. */}
               <span className="profile-card__paths" title={`${p.source} → ${p.destination}`}>
@@ -799,7 +817,14 @@ Jobs</h1>
               </div>
               <LastRun entry={lastRunOf(p, history)} />
               </div>
+              {/* Why, when it is not fine: the last-run line already says what and when. */}
+              {(health.tone === 'error' || health.tone === 'warn') && health.detail && (
+                <span className={`profile-card__health profile-card__health--${health.tone}`}>
+                  {health.detail}
+                </span>
+              )}
             </div>
+            <RunStrip health={health} />
             <div className="profile-card__actions">
               {runningPasswordFor?.id === p.id ? (
                 <>
@@ -852,7 +877,8 @@ Jobs</h1>
               </button>
             </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
     </div>
   )

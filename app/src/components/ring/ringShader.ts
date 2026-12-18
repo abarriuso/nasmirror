@@ -189,6 +189,9 @@ vec3 glow(vec3 p, vec3 n, vec3 rd, vec3 L, vec3 colour, float rough){
   return colour * ndl * (0.15 + D * 0.08) / (1.0 + d2 * 60.0);
 }
 
+// 0 while shading what the floor reflects: faint enough to skip the costly parts.
+float gDetail = 1.0;
+
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 
 
@@ -224,7 +227,7 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   vec3 F0 = onBar ? vec3(0.86, 0.865, 0.87) * (0.96 + 0.06 * seed) : vec3(0.913, 0.921, 0.925);
   float ao = occlusion(p, n);
   // What the reflection sees past the other bars: dark where they stand.
-  float open = rf.y > -0.2 ? mix(0.12, 1.0, openness(p + n * 0.003, rf)) : 1.0;
+  float open = gDetail > 0.5 && rf.y > -0.2 ? mix(0.12, 1.0, openness(p + n * 0.003, rf)) : 1.0;
   vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.3 + 0.7 * ao) * open + vec3(0.003) * ao;
   // The slot and the head of the line light the metal round them, orange.
   float rough = onBar ? 0.32 : 0.22;
@@ -303,7 +306,9 @@ void main(){
     if (t2 > 0.0) {
       vec3 q = p + rr * t2;
       float fl = 0.04 + 0.96 * pow(1.0 - max(-rd.y, 0.0), 5.0);
+      gDetail = 0.0;
       col += shade(q, nrm(q), rr) * (0.05 + 0.5 * fl) * exp(-t2 * 2.2);
+      gDetail = 1.0;
     }
     float inner = RM - RW - r;
     // The light thrown on the floor inside fades over a wide angle at its ends:
