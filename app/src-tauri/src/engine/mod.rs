@@ -277,6 +277,14 @@ async fn eject_after(profile: &Profile, outcome: Outcome, dry_run: bool) -> Opti
     })
 }
 
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 fn join_notices(a: Option<String>, b: Option<String>) -> Option<String> {
     match (a, b) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
@@ -752,6 +760,15 @@ pub async fn run_job(
         );
     }
 
+    // Files open in other programs need a shadow copy, which needs an administrator.
+    if profile.advanced.shadow_copy
+        && !dry_run
+        && !is_network_path(&profile.source)
+        && !crate::shadow::is_elevated()
+    {
+        notice = Some(format!("{}.", capitalize(crate::shadow::NOT_ELEVATED)));
+    }
+
     if profile.engine == Engine::Restic {
         let restic_password = req.restic_password.clone();
         let result = run_restic_job(
@@ -986,20 +1003,52 @@ pub async fn run_job(
         );
     }
 
+    // ── Shadow copy (files open in other programs) ──────────────
+    // Read from a frozen picture of the source's volume; deleted when
+    // `_shadow` goes, however the job ends.
+    let mut copy_profile = profile.clone();
+    let mut _shadow: Option<crate::shadow::Shadow> = None;
+    if profile.advanced.shadow_copy
+        && !is_network_path(&profile.source)
+        && crate::shadow::is_elevated()
+    {
+        phase(
+            JobPhase::Checking,
+            format!("shadow copy of {} for files in use", profile.source.get(..3).unwrap_or("")),
+        );
+        let source = profile.source.clone();
+        match tokio::task::spawn_blocking(move || crate::shadow::Shadow::create(&source)).await {
+            Ok(Ok(shadow)) => {
+                copy_profile.source = shadow.path_of(&profile.source);
+                _shadow = Some(shadow);
+            }
+            Ok(Err(why)) => {
+                notice = join_notices(
+                    notice.take(),
+                    Some(format!(
+                        "No shadow copy could be taken ({why}): files open in other programs may \
+                         not have been copied."
+                    )),
+                );
+            }
+            Err(_) => {}
+        }
+    }
+
     // ── Copy ─────────────────────────────────────────────────────
     copy_started = Some(Instant::now());
     phase(
         JobPhase::Copying,
         robocopy::copy_command_line(
-            &profile.source,
-            &profile.destination,
-            profile.mode,
-            &profile.advanced,
+            &copy_profile.source,
+            &copy_profile.destination,
+            copy_profile.mode,
+            &copy_profile.advanced,
         ),
     );
     let outcome = run_copy(
         &job_id,
-        &profile,
+        &copy_profile,
         &scan,
         &log_path,
         ctx.cancel.clone(),

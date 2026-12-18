@@ -25,6 +25,8 @@ export interface AdvancedOptions {
   extra_flags: string[]
   /** Copy what junctions and folder symlinks point to; skipped by default (/XJD). */
   follow_links: boolean
+  /** Read the source from a shadow copy (VSS), so open files are copied too; needs administrator. */
+  shadow_copy?: boolean
 }
 
 export type Engine = 'robocopy' | 'restic'
@@ -363,6 +365,7 @@ export function emptyAdvanced(): AdvancedOptions {
     exclude_files: [],
     extra_flags: [],
     follow_links: false,
+    shadow_copy: false,
   }
 }
 

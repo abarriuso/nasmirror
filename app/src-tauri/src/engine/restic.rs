@@ -178,6 +178,10 @@ pub fn start_backup(
     if dry_run {
         cmd.arg("--dry-run");
     }
+    // restic takes the shadow copy itself; like ours, only as administrator.
+    if adv.shadow_copy && !dry_run && crate::shadow::is_elevated() {
+        cmd.arg("--use-fs-snapshot");
+    }
     for d in &adv.exclude_dirs {
         if !d.is_empty() {
             cmd.arg("--exclude").arg(d);

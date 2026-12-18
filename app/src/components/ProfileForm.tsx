@@ -414,6 +414,19 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
                 />
                 Copy what folder links point to (junctions, symbolic links)
               </label>
+              {!/^(\\\\|\/\/)/.test(profile.source.trim()) && (
+                <label
+                  className="field--checkbox"
+                  title="Reads the source from a shadow copy of its drive (VSS), so files other programs have open, such as an Outlook .pst or a database, are copied too, each as it was at one instant. Windows only allows it when NASMirror runs as administrator: for a scheduled job, tick “Run with highest privileges” in Task Scheduler."
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!profile.advanced.shadow_copy}
+                    onChange={(e) => setAdv('shadow_copy', e.target.checked)}
+                  />
+                  Copy files that are open in other programs (shadow copy; needs administrator)
+                </label>
+              )}
               <label>
                 Exclude folders
                 <input

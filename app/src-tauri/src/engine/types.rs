@@ -90,6 +90,10 @@ pub struct AdvancedOptions {
     /// links Windows cannot open, such as those a Linux tool made under WSL.
     #[serde(default)]
     pub follow_links: bool,
+    /// Read the source from a shadow copy (VSS), so files other programs
+    /// have open are copied too. Needs NASMirror to run as administrator.
+    #[serde(default)]
+    pub shadow_copy: bool,
 }
 fn default_threads() -> u32 {
     16
@@ -114,6 +118,7 @@ impl Default for AdvancedOptions {
             exclude_files: vec![],
             extra_flags: vec![],
             follow_links: false,
+            shadow_copy: false,
         }
     }
 }

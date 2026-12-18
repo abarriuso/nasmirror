@@ -4,6 +4,7 @@ pub mod endpoints;
 pub mod engine;
 pub mod history;
 pub mod profiles;
+pub mod shadow;
 pub mod verify;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
