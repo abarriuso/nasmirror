@@ -4,6 +4,7 @@ import { api, onJobEvent } from './api'
 import type {
   Breakdown,
   DeletionGroup,
+  EndpointStatus,
   HistoryEntry,
   JobEvent,
   JobPhase,
@@ -29,6 +30,8 @@ import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
 import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import { HomeOverview, RunStrip } from './components/HomeOverview'
+import { EndpointLine, WakeButton } from './components/Endpoints'
+import { useEndpoints } from './endpoints'
 import { jobHealth } from './home'
 import { useNow } from './useNow'
 import {
@@ -754,6 +757,9 @@ function ProfileList({
   const [resticPassword, setResticPassword] = useState('')
   // "2 h ago" moves on while the list is open.
   const now = useNow(true, 60_000)
+  // Whether each NAS and drive is there, and the room left, while the list is open.
+  const paths = useMemo(() => profiles.flatMap((p) => [p.source, p.destination]), [profiles])
+  const { endpoints, refresh: refreshEndpoints } = useEndpoints(paths, !loading)
   // Each job's runs read once per change, not on every keystroke in a password field.
   const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
 
@@ -819,6 +825,7 @@ function ProfileList({
               <span className="profile-card__paths" title={`${p.source} → ${p.destination}`}>
                 {p.source} <span className="profile-card__arrow">→</span> {p.destination}
               </span>
+              <ProfileWhere profile={p} endpoints={endpoints} />
               <div className="profile-card__meta">
               <div className="profile-card__badges">
                 {/* Restic ignores the copy mode. */}
@@ -885,6 +892,14 @@ function ProfileList({
                   Start
                 </button>
               )}
+              {p.wake_on_lan && (
+                <WakeButton
+                  profile={p}
+                  online={[p.source, p.destination].some((x) => endpoints.get(x)?.kind === 'share' && endpoints.get(x)?.reachable)}
+                  disabled={busy}
+                  onDone={refreshEndpoints}
+                />
+              )}
               <button className="quiet" onClick={() => onEdit(p)}>
                 Edit
               </button>
@@ -897,6 +912,23 @@ function ProfileList({
         })}
       </ul>
     </div>
+  )
+}
+
+/**
+ * Where the job copies from and to, as it stands: the destination always,
+ * the source only when it is a share or missing (a folder of this computer
+ * is nearly always there, and saying so on every card is noise).
+ */
+function ProfileWhere({ profile, endpoints }: { profile: Profile; endpoints: Map<string, EndpointStatus> }) {
+  const source = endpoints.get(profile.source)
+  const destination = endpoints.get(profile.destination)
+  const showSource = source !== undefined && (source.kind === 'share' || !source.reachable)
+  return (
+    <span className="profile-card__where">
+      {showSource && <EndpointLine label="From" status={source} />}
+      <EndpointLine label="To" status={destination} />
+    </span>
   )
 }
 

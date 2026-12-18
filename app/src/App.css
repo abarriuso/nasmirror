@@ -741,6 +741,72 @@ input[type='radio'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Where a job copies from and to, as it stands: online, asleep, room left. */
+.profile-card__where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-4);
+}
+.endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.endpoint__label {
+  color: var(--faint);
+}
+.endpoint__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.endpoint--good .endpoint__dot {
+  background: var(--success);
+}
+.endpoint--warn {
+  color: var(--warning);
+}
+.endpoint--warn .endpoint__dot {
+  background: var(--warning);
+}
+.endpoint--off .endpoint__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+.endpoint--checking .endpoint__dot {
+  animation: endpoint-pulse 1.2s ease-in-out infinite;
+}
+@keyframes endpoint-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .endpoint--checking .endpoint__dot {
+    animation: none;
+  }
+}
+.wake {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wake__busy,
+.wake__said {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wake__said--bad {
+  color: var(--danger);
+  white-space: normal;
+  max-width: 32ch;
+}
 .profile-card__arrow {
   color: var(--faint);
   padding: 0 var(--sp-1);

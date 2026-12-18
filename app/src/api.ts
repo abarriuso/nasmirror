@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { HistoryEntry, JobEvent, JobRequest, Profile } from './types'
+import type { EndpointStatus, HistoryEntry, JobEvent, JobRequest, Profile, WakeOutcome } from './types'
 
 const EVENT_CHANNEL = 'nasmirror://job'
 
@@ -14,6 +14,9 @@ export const api = {
   deleteHistoryEntry: (id: string) => invoke<HistoryEntry[]>('delete_history_entry', { id }),
   startJob: (request: JobRequest) => invoke<string>('start_job', { request }),
   cancelJob: (jobId: string) => invoke<boolean>('cancel_job', { jobId }),
+  endpointStatus: (path: string) => invoke<EndpointStatus>('endpoint_status', { path }),
+  wakeDevice: (profile: Profile, wakeId: string) => invoke<WakeOutcome>('wake_device', { profile, wakeId }),
+  cancelWake: (wakeId: string) => invoke<boolean>('cancel_wake', { wakeId }),
 }
 
 export function onJobEvent(handler: (event: JobEvent) => void): Promise<UnlistenFn> {

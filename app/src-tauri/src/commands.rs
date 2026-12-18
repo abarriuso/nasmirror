@@ -135,3 +135,72 @@ pub fn cancel_job(registry: State<'_, JobRegistry>, job_id: String) -> bool {
         false
     }
 }
+
+/// Wake-on-LAN sent on its own, without a copy: one at a time per device,
+/// each with the flag that stops waiting for it.
+#[derive(Default)]
+pub struct WakeRegistry {
+    pub wakes: Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeOutcome {
+    /// The device answered on its SMB port.
+    Awake,
+    /// It was already on: no packet was needed.
+    AlreadyAwake,
+    /// Sent, with no host to check whether it worked.
+    Sent,
+}
+
+/// Whether a job's source or destination can be reached now, and the room
+/// left on it.
+#[tauri::command]
+pub async fn endpoint_status(path: String) -> crate::endpoints::EndpointStatus {
+    crate::endpoints::status(&path).await
+}
+
+/// Wakes the device of a job (its Wake-on-LAN settings) without copying
+/// anything, and waits for it to answer as a copy would. `wake_id` names
+/// the wait, for `cancel_wake`.
+#[tauri::command]
+pub async fn wake_device(
+    registry: State<'_, WakeRegistry>,
+    profile: Profile,
+    wake_id: String,
+) -> Result<WakeOutcome, String> {
+    let wol = profile
+        .wake_on_lan
+        .as_ref()
+        .ok_or("This job has no Wake-on-LAN settings: add the device's MAC address in its advanced options.")?;
+    let host = crate::engine::wake_host(&profile, wol);
+    if crate::engine::wol::host_reachable(&host).await {
+        return Ok(WakeOutcome::AlreadyAwake);
+    }
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    registry
+        .wakes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(wake_id.clone(), cancel.clone());
+    let result = crate::engine::wol::wake_and_wait(&wol.mac, &host, wol.timeout_secs, cancel).await;
+    registry.wakes.lock().unwrap_or_else(|e| e.into_inner()).remove(&wake_id);
+    log::info!("wake {} ({host}): {result:?}", wol.mac);
+    match result {
+        Ok(()) if host.is_empty() => Ok(WakeOutcome::Sent),
+        Ok(()) => Ok(WakeOutcome::Awake),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn cancel_wake(registry: State<'_, WakeRegistry>, wake_id: String) -> bool {
+    match registry.wakes.lock().unwrap_or_else(|e| e.into_inner()).get(&wake_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::SeqCst);
+            true
+        }
+        None => false,
+    }
+}

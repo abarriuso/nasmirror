@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod endpoints;
 pub mod engine;
 pub mod history;
 pub mod profiles;
@@ -20,6 +21,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(commands::JobRegistry::default())
+        .manage(commands::WakeRegistry::default())
         .setup(|app| {
             #[cfg(windows)]
             {
@@ -47,6 +49,9 @@ pub fn run() {
             commands::delete_history_entry,
             commands::start_job,
             commands::cancel_job,
+            commands::endpoint_status,
+            commands::wake_device,
+            commands::cancel_wake,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

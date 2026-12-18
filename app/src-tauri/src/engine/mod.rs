@@ -167,7 +167,7 @@ fn is_absolute(path: &str) -> bool {
 /// `\\host\share` of a network path. Accepts the same spellings as
 /// `is_network_path` (`//host/share`, surrounding spaces), so every path it
 /// treats as network also gets its share connected and its host woken.
-fn share_root(path: &str) -> Option<String> {
+pub fn share_root(path: &str) -> Option<String> {
     let path = path.trim().replace('/', "\\");
     let rest = path.strip_prefix(r"\\")?;
     let mut parts = rest.splitn(3, '\\');
@@ -188,6 +188,16 @@ fn wol_host_guess(profile: &Profile) -> String {
         .or_else(|| share_root(&profile.source))
         .and_then(|s| wol::guess_host_from_share(&s))
         .unwrap_or_default()
+}
+
+/// The host that answers once the job's Wake-on-LAN has worked: the one the
+/// job names, else the server of its share (see `wol_host_guess`).
+pub fn wake_host(profile: &Profile, wol: &types::WakeOnLan) -> String {
+    if wol.host.trim().is_empty() {
+        wol_host_guess(profile)
+    } else {
+        wol.host.trim().to_string()
+    }
 }
 
 /// The root of a drive (`D:\`) or of a network share (`\\nas\share`):
@@ -503,11 +513,7 @@ pub async fn run_job(
 
     // ── Wake-on-LAN ──────────────────────────────────────────────
     if let Some(wol) = &profile.wake_on_lan {
-        let host = if wol.host.trim().is_empty() {
-            wol_host_guess(&profile)
-        } else {
-            wol.host.trim().to_string()
-        };
+        let host = wake_host(&profile, wol);
         phase(
             JobPhase::WakingTarget,
             if host.is_empty() {

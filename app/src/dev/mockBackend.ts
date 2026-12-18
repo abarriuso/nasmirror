@@ -8,6 +8,7 @@ import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'
 import type {
   Breakdown,
+  EndpointStatus,
   FolderNode,
   HistoryEntry,
   JobEvent,
@@ -388,6 +389,26 @@ function startCopy(id: string, p: Profile) {
   later(600, step)
 }
 
+/** The made-up NAS sleeps until woken; the USB drive is plugged in. */
+let nasAwake = false
+const wakes = new Map<string, () => void>()
+
+function mockEndpoint(path: string): EndpointStatus {
+  const share = path.startsWith('\\\\')
+  const host = share ? path.slice(2).split('\\')[0] : null
+  const reachable = share ? nasAwake : !path.startsWith('F:')
+  const total = share ? 8 * 1024 ** 4 : 2 * 1024 ** 4
+  return {
+    path,
+    kind: share ? 'share' : 'local',
+    host,
+    reachable,
+    latency_ms: share && reachable ? 4 : null,
+    free_bytes: reachable ? Math.round(total * (share ? 0.31 : 0.07)) : null,
+    total_bytes: reachable ? total : null,
+  }
+}
+
 export function installMockBackend() {
   mockWindows('main')
   mockIPC(
@@ -439,6 +460,29 @@ export function installMockBackend() {
             return true
           }
           return false
+        case 'endpoint_status':
+          return new Promise((r) => setTimeout(() => r(mockEndpoint(String(a.path))), 150))
+        case 'wake_device': {
+          if (nasAwake) return 'already_awake'
+          const id = String(a.wakeId)
+          return new Promise((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+              wakes.delete(id)
+              nasAwake = true
+              resolve('awake')
+            }, 6000)
+            wakes.set(id, () => {
+              window.clearTimeout(timer)
+              reject('Wake-on-LAN cancelled')
+            })
+          })
+        }
+        case 'cancel_wake': {
+          const stop = wakes.get(String(a.wakeId))
+          wakes.delete(String(a.wakeId))
+          stop?.()
+          return !!stop
+        }
         case 'plugin:dialog|confirm':
         case 'plugin:dialog|ask':
           // The browser's own dialogs stand in for the native ones.

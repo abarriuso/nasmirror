@@ -299,3 +299,20 @@ export function newProfile(): Profile {
     restic: emptyRestic(),
   }
 }
+
+/** Where a job copies from or to, as it stands now (endpoint_status). */
+export interface EndpointStatus {
+  path: string
+  /** A network share, or a drive of this computer. */
+  kind: 'share' | 'local'
+  /** The server of a share. */
+  host: string | null
+  /** The NAS answers on its SMB port, or the drive is plugged in. */
+  reachable: boolean
+  latency_ms: number | null
+  free_bytes: number | null
+  total_bytes: number | null
+}
+
+/** How a Wake-on-LAN sent on its own went (wake_device). */
+export type WakeOutcome = 'awake' | 'already_awake' | 'sent'
