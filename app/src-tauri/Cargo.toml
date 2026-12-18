@@ -1,6 +1,6 @@
 [package]
 name = "nasmirror"
-version = "0.9.0"
+version = "0.10.0"
 description = "Mirror folders to a NAS or drives with Robocopy, with optional versioned snapshots via Restic"
 authors = ["Adrián Barriuso"]
 license = "MIT"

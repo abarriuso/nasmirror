@@ -4,7 +4,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
 ### Added
+- A home screen that says where your backups stand: one line on whether
+  everything is backed up, and if not, which job needs attention and why
+  (it failed, or has gone longer than usual without a run). Below it, the
+  data copied this week, the runs this month and how many were clean, a
+  30-day activity chart, and each job's last 14 runs beside it. Only the
+  list of jobs scrolls; the overview stays in place.
 - A new look. The copy is shown as a metal ring drawn in 3D: its height
   around the circle is the speed over the last minute, and a line of light
   inside is how much is copied. Drag it to turn it; double-click to put it
