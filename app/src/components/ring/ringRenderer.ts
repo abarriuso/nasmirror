@@ -1,49 +1,52 @@
 import { curveAt, monotoneCurve, type MonotoneCurve } from '../../chartMath'
 import type { SpeedSample } from '../speedChartRenderer'
-import { RING_SHADER, VERTEX_SHADER } from './ringShader'
+import { BARS, RING_SHADER, VERTEX_SHADER } from './ringShader'
 
 /** What the ring shows, read afresh every frame. */
 export interface RingInput {
   samples: readonly SpeedSample[]
   /** How far the copy has got, from 0 to 1. */
   progress: number
+  /** How much time the ring spans, ending now. */
+  windowMs: number
+  /** The engraved ticks round the rim: how many long ones, how many short. */
+  ticks: [number, number]
 }
 
-/** What is under the pointer: a moment of the minute, the slot (now), or the inside (the copy). */
+/** What is under the pointer: a moment of the window, the slot (now), or the inside (the copy). */
 export type RingSpot = { kind: 'moment'; u: number } | { kind: 'now' } | { kind: 'inside' }
 
 export interface RingRenderer {
   /** What is under a point of the page, in client coordinates; null off the ring. */
   pick(clientX: number, clientY: number): RingSpot | null
-  /** Marks a moment on the ring (0 to 1 from a minute ago to now), or nothing. */
+  /** Marks a moment on the ring (0 to 1 from the window's start to now), or nothing. */
   setHover(u: number | null): void
   destroy(): void
 }
 
 // The camera and ring of the shader, for picking: keep in step with ringShader.ts.
-const CAM_TARGET = [0, 0.05, 0]
+const CAM_TARGET = [0, 0.08, 0]
 const CAM_DIST = 6
 const CAM_PITCH = 0.62
 const CAM_FOCAL = 2.3
 const RING_RADIUS = 1
 const RING_HALF_WIDTH = 0.2
-const PICK_HEIGHT = 0.12
+const PICK_HEIGHT = 0.1
 
-const WINDOW_MS = 60_000
 /**
  * The ring's "now" runs this far behind the clock, as the 2D chart's right
  * edge does: samples come every 200-350 ms, and the newest stretch of the
  * curve only settles once the sample after it is in.
  */
 const LAG_MS = 800
-/** Values across the minute; the texture's width. */
-const COLUMNS = 256
+/** Each bar is the mean of the curve over its own slice of time, taken at this many points. */
+const SUBSAMPLES = 8
 /**
- * A triangular window about 10 s wide smooths the minute into a shape you can
- * read: robocopy reports in bursts as files finish, and every burst left a
- * facet on the ring's top face.
+ * Then blended with its neighbours over about this long each way: robocopy
+ * reports in bursts as files finish, and a bar per burst would only flicker.
  */
-const TAPS = 41
+const BLEND_MS = 1_500
+const MAX_BLEND = 6
 const MIN_TOP_BYTES_PER_SEC = 1024 * 1024
 /** The fastest speed of the minute sits this far below the ring's tallest. */
 const HEADROOM = 1.15
@@ -94,6 +97,8 @@ interface Gpu {
   uNow: WebGLUniformLocation | null
   uHover: WebGLUniformLocation | null
   uTime: WebGLUniformLocation | null
+  uAvg: WebGLUniformLocation | null
+  uTicks: WebGLUniformLocation | null
 }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
@@ -132,8 +137,9 @@ function setUp(gl: WebGLRenderingContext): Gpu | null {
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
   gl.activeTexture(gl.TEXTURE0)
   gl.bindTexture(gl.TEXTURE_2D, texture)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  // One texel a bar, read as it is.
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
@@ -151,6 +157,8 @@ function setUp(gl: WebGLRenderingContext): Gpu | null {
     uNow: U('uNow'),
     uHover: U('uHover'),
     uTime: U('uTime'),
+    uAvg: U('uAvg'),
+    uTicks: U('uTicks'),
   }
 }
 
@@ -186,9 +194,10 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   if (!gpu) return null
 
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-  const raw = new Float32Array(COLUMNS + TAPS - 1)
-  const smooth = new Float32Array(COLUMNS)
-  const data = new Uint8Array(COLUMNS)
+  // Bars either side of the window, for the blend at its ends.
+  const mean = new Float32Array(BARS + 1 + 2 * MAX_BLEND)
+  const smooth = new Float32Array(BARS + 1)
+  const data = new Uint8Array(BARS)
 
   // The curve through the samples, built again only when they change.
   let curveOf: readonly SpeedSample[] | null = null
@@ -234,7 +243,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   }
 
   function upload(nowMs: number, dt: number) {
-    const { samples, progress: target } = read()
+    const { samples, progress: target, windowMs, ticks } = read()
     if (samples !== curveOf) {
       curveOf = samples
       curve = monotoneCurve(
@@ -244,22 +253,43 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
       firstMs = samples.length > 0 ? samples[0].tMs : Infinity
     }
     const end = nowMs - LAG_MS
-    const start = end - WINDOW_MS
-    const half = (TAPS - 1) / 2
-    for (let i = 0; i < raw.length; i++) {
-      const t = start + ((i - half) * WINDOW_MS) / (COLUMNS - 1)
-      // Before the copy began the ring lies flat: the minute fills in.
-      raw[i] = t < firstMs || t > end ? 0 : Math.max(0, curveAt(curve, t).value)
-    }
-    // Scaled to the curve as drawn, not to the raw samples: robocopy reports
-    // in bursts (with /MT, many files finish at once), and a burst's peak is
-    // several times the smoothed level, which left the ring nearly flat.
-    let peak = 0
-    for (let i = 0; i < COLUMNS; i++) {
+    const start = end - windowMs
+    const slice = windowMs / BARS
+    // Bar c stands at u = c / BARS and covers the slice centred there; bar 0
+    // is the slot, and the slot at u = 1 is now.
+    for (let j = 0; j < mean.length; j++) {
+      const centre = start + (j - MAX_BLEND) * slice
       let sum = 0
-      for (let k = 0; k < TAPS; k++) sum += raw[i + k] * (1 - Math.abs(k - half) / (half + 1))
-      smooth[i] = sum / (half + 1)
-      peak = Math.max(peak, smooth[i])
+      let n = 0
+      for (let k = 0; k < SUBSAMPLES; k++) {
+        const t = centre + ((k + 0.5) / SUBSAMPLES - 0.5) * slice
+        // Before the copy began the bars lie low: the window fills in.
+        if (t < firstMs || t > end) continue
+        sum += Math.max(0, curveAt(curve, t).value)
+        n++
+      }
+      mean[j] = n > 0 ? sum / SUBSAMPLES : 0
+    }
+    // Scaled to the bars as drawn, not to the raw samples: a burst's peak is
+    // several times the level around it, which left the bars nearly flat.
+    const blend = clamp(Math.round(BLEND_MS / slice), 0, MAX_BLEND)
+    let peak = 0
+    let total = 0
+    let counted = 0
+    for (let c = 0; c <= BARS; c++) {
+      let sum = 0
+      let weight = 0
+      for (let k = -blend; k <= blend; k++) {
+        const w = blend + 1 - Math.abs(k)
+        sum += mean[c + MAX_BLEND + k] * w
+        weight += w
+      }
+      smooth[c] = sum / weight
+      peak = Math.max(peak, smooth[c])
+      if (c > 0 && c < BARS && start + c * slice >= firstMs) {
+        total += smooth[c]
+        counted++
+      }
     }
     // The scale eases to the minute's fastest, so the ring breathes rather than jumps.
     const wanted = Math.max(MIN_TOP_BYTES_PER_SEC, peak * HEADROOM)
@@ -269,16 +299,18 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     } else {
       top += (wanted - top) * ease(dt, SCALE_SMOOTH_SEC)
     }
-    for (let i = 0; i < COLUMNS; i++) data[i] = clamp(Math.round((smooth[i] / top) * 255), 0, 255)
-    // The slot's glow follows the drawn level at now, not the last burst.
-    const now = smooth[COLUMNS - 1]
+    for (let c = 0; c < BARS; c++) data[c] = clamp(Math.round((smooth[c] / top) * 255), 0, 255)
+    // The slot's glow follows the level at now, not the last burst.
+    const now = smooth[BARS]
     // A new job starts from nothing: no easing back down.
     progress = target < progress - 0.02 ? target : progress + (target - progress) * ease(dt, PROGRESS_SMOOTH_SEC)
 
     gl!.bindTexture(gl!.TEXTURE_2D, gpu!.texture)
-    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.LUMINANCE, COLUMNS, 1, 0, gl!.LUMINANCE, gl!.UNSIGNED_BYTE, data)
+    gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.LUMINANCE, BARS, 1, 0, gl!.LUMINANCE, gl!.UNSIGNED_BYTE, data)
     gl!.uniform1f(gpu!.uProg, clamp(progress, 0, 1))
     gl!.uniform1f(gpu!.uNow, clamp(now / top, 0, 1))
+    gl!.uniform1f(gpu!.uAvg, counted > 0 ? clamp(total / counted / top, 0, 1) : 0)
+    gl!.uniform2f(gpu!.uTicks, ticks[0], ticks[1])
   }
 
   function frame(t: number) {
@@ -419,7 +451,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     if (radius < RING_RADIUS - RING_HALF_WIDTH - 0.04) return { kind: 'inside' }
     if (radius > RING_RADIUS + RING_HALF_WIDTH + 0.1) return null
     const u = (((Math.atan2(x, -z) / (2 * Math.PI)) % 1) + 1) % 1
-    if (u < 0.012 || u > 0.988) return { kind: 'now' }
+    if (u < 0.5 / BARS || u > 1 - 0.5 / BARS) return { kind: 'now' }
     return { kind: 'moment', u }
   }
 

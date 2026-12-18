@@ -275,7 +275,7 @@
 }
 .tile__size {
   color: color-mix(in oklab, var(--text) 78%, transparent);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;
 }
 

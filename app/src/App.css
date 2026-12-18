@@ -17,11 +17,16 @@
   --sp-7: 48px;
   --gutter: clamp(24px, 4.6vw, 56px);
 
+  --fs-2xs: 11px;
   --fs-xs: 12px;
   --fs-sm: 13.5px;
   --fs-md: 15px;
-  --fs-lg: 19px;
-  --fs-xl: 32px;
+  --fs-lg: 17px;
+  --fs-xl: 21px;
+  --fs-2xl: 28px;
+  --fs-h2: clamp(30px, 3.8vw, 46px);
+  --fs-h1: clamp(34px, 4.4vw, 54px);
+  --fs-display: clamp(96px, 13vw, 168px);
 
   --bg: #0c0c0b;
   --panel: #121211;
@@ -63,7 +68,7 @@
   height: 56px;
   display: flex;
   align-items: center;
-  gap: 44px;
+  gap: var(--sp-7);
   padding: 0 var(--gutter);
   position: relative;
   z-index: 3;
@@ -89,7 +94,7 @@
 }
 .app-nav {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .app-nav__link,
 .mode-switch__option {
@@ -125,7 +130,7 @@
 .mode-switch {
   margin-left: auto;
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 
 .app-main {
@@ -176,7 +181,7 @@
 }
 .headline {
   font-weight: 300;
-  font-size: clamp(34px, 4.4vw, 54px);
+  font-size: var(--fs-h1);
   line-height: 1.04;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
@@ -246,7 +251,7 @@ button.quiet,
 button.link-btn {
   border-color: transparent;
   color: var(--muted);
-  padding-inline: 10px;
+  padding-inline: var(--sp-3);
 }
 button.quiet:hover:not(:disabled),
 button.link-btn:hover:not(:disabled) {
@@ -276,7 +281,7 @@ select {
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  padding: 9px 0;
+  padding: var(--sp-2) 0;
   font-size: var(--fs-md);
   width: 100%;
   transition:
@@ -301,7 +306,7 @@ input[type='radio'] {
   accent-color: var(--accent);
   width: 15px;
   height: 15px;
-  margin: 3px 0 0;
+  margin: var(--sp-1) 0 0;
   flex: none;
   cursor: pointer;
 }
@@ -447,17 +452,17 @@ input[type='radio'] {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-5);
-  padding: 20px 0;
+  padding: var(--sp-5) 0;
   border-bottom: 1px solid var(--line);
 }
 .profile-card__main {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 .profile-card__main strong {
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 400;
   letter-spacing: -0.02em;
 }
@@ -471,13 +476,13 @@ input[type='radio'] {
 }
 .profile-card__arrow {
   color: var(--faint);
-  padding: 0 4px;
+  padding: 0 var(--sp-1);
 }
 .profile-card__meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  margin-top: 10px;
+  margin-top: var(--sp-3);
   font-size: var(--fs-xs);
 }
 /* One line: how it copies · when it last ran, with even separators. */
@@ -487,7 +492,7 @@ input[type='radio'] {
 .profile-card__badges::after,
 .profile-card__mode + .profile-card__mode::before {
   content: '·';
-  margin: 0 7px;
+  margin: 0 var(--sp-2);
   color: var(--faint);
 }
 /* How the job copies: plain words, not a status, so not coloured. */
@@ -531,7 +536,7 @@ input[type='radio'] {
   max-width: 560px;
 }
 .empty__title {
-  font-size: 26px;
+  font-size: var(--fs-2xl);
   font-weight: 300;
   letter-spacing: -0.03em;
   margin-bottom: var(--sp-3);
@@ -570,7 +575,7 @@ input[type='radio'] {
   display: block;
   min-width: 0;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--fs-xs);
   word-break: break-all;
 }
 /* Why the preview was worked out again (the previous one had expired). */
@@ -621,7 +626,7 @@ input[type='radio'] {
   display: flex;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: 5px 0;
+  padding: var(--sp-1) 0;
   border-bottom: 1px solid var(--line);
 }
 .deletions code {
@@ -672,12 +677,12 @@ input[type='radio'] {
   min-width: 0;
 }
 .job-view__name {
-  font-size: 16px;
+  font-size: var(--fs-lg);
   font-weight: 500;
   letter-spacing: -0.01em;
 }
 .job-view__route {
-  margin-top: 4px;
+  margin-top: var(--sp-1);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--subtle);
@@ -688,7 +693,7 @@ input[type='radio'] {
 .job-view__pct {
   margin: clamp(10px, 2.4vh, 26px) 0 0 -0.06em;
   font-weight: 200;
-  font-size: clamp(96px, 13vw, 168px);
+  font-size: var(--fs-display);
   line-height: 1;
   letter-spacing: -0.065em;
   font-variant-numeric: tabular-nums;
@@ -723,7 +728,7 @@ input[type='radio'] {
 }
 .job-view__speed b {
   font-weight: 300;
-  font-size: 30px;
+  font-size: var(--fs-2xl);
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -747,6 +752,45 @@ input[type='radio'] {
 }
 .ring__canvas:active {
   cursor: grabbing;
+}
+/* Under the ring: what a bar is, and how much time the ring shows. */
+.ring__caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  margin: calc(-1 * var(--sp-6)) 8% 0;
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+  font-variant-numeric: tabular-nums;
+}
+.ring__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+.ring__key i {
+  flex: none;
+}
+.ring__key-bar {
+  width: 3px;
+  height: 11px;
+  background: linear-gradient(to top, #8a877e, #d9d6ce);
+}
+.ring__key-avg {
+  width: 12px;
+  height: 1px;
+  margin-left: var(--sp-3);
+  background: var(--text);
+}
+.ring__spans {
+  display: flex;
+  gap: var(--sp-1);
+}
+.ring__spans .mode-switch__option {
+  font-size: var(--fs-xs);
+  padding: var(--sp-1) var(--sp-2);
 }
 
 .job-view__foot {
@@ -785,7 +829,7 @@ input[type='radio'] {
 .kinds-line__item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--sp-2);
 }
 .kinds-line__item i {
   width: 6px;
@@ -811,7 +855,7 @@ input[type='radio'] {
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: var(--sp-4) var(--sp-4) var(--sp-4) 0;
 }
 .stat__label {
@@ -819,7 +863,7 @@ input[type='radio'] {
   color: var(--subtle);
 }
 .stat__value {
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 300;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -850,7 +894,7 @@ input[type='radio'] {
   display: inline-block;
   width: 12px;
   height: 2px;
-  margin-right: 7px;
+  margin-right: var(--sp-2);
   vertical-align: middle;
 }
 .speed-chart__key--bytes::before {
@@ -865,7 +909,7 @@ input[type='radio'] {
 }
 /* Live values: fixed-width digits, so they change without jiggling. */
 .speed-chart__value {
-  margin-left: 3px;
+  margin-left: var(--sp-1);
   color: var(--text);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -877,7 +921,7 @@ input[type='radio'] {
 }
 .results-panel h2 {
   font-weight: 300;
-  font-size: clamp(30px, 3.8vw, 46px);
+  font-size: var(--fs-h2);
   line-height: 1.06;
   letter-spacing: -0.04em;
 }
@@ -918,7 +962,7 @@ input[type='radio'] {
   text-align: left;
 }
 .results-table td {
-  padding: 11px 0;
+  padding: var(--sp-3) 0;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
 }
@@ -960,7 +1004,7 @@ input[type='radio'] {
 .history__toolbar h1 {
   min-width: 0;
   font-weight: 300;
-  font-size: clamp(34px, 4.4vw, 54px);
+  font-size: var(--fs-h1);
   line-height: 1.04;
   letter-spacing: -0.04em;
   overflow: hidden;
@@ -985,7 +1029,7 @@ input[type='radio'] {
   justify-content: space-between;
   align-items: center;
   gap: var(--sp-4);
-  padding: 18px 0;
+  padding: var(--sp-4) 0;
   border-bottom: 1px solid var(--line);
 }
 .history__main {
@@ -1079,7 +1123,7 @@ input[type='radio'] {
   justify-content: center;
   margin-top: 1px;
   color: var(--success);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .job-step__body {
   flex: 1;
@@ -1238,7 +1282,7 @@ input[type='radio'] {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 12px 11px;
+  padding: var(--sp-3);
   background: var(--panel);
   border: 1px solid var(--border);
   pointer-events: none;
@@ -1248,7 +1292,7 @@ input[type='radio'] {
   color: var(--subtle);
 }
 .ring-tip__value {
-  font-size: 22px;
+  font-size: var(--fs-xl);
   font-weight: 300;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -1259,7 +1303,7 @@ input[type='radio'] {
   font-variant-numeric: tabular-nums;
 }
 .ring-tip__file {
-  margin-top: 4px;
+  margin-top: var(--sp-1);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text);
@@ -1268,7 +1312,7 @@ input[type='radio'] {
   white-space: nowrap;
 }
 .ring-tip__slow {
-  margin-top: 4px;
+  margin-top: var(--sp-1);
   font-size: var(--fs-xs);
   color: var(--warning);
 }
