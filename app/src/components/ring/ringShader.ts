@@ -44,9 +44,9 @@ const float TAU = 6.2831853;
 const float NB = ${BARS}.0;
 
 // The plinth: radius, half width, height and bevel.
-const float RM = 1.0, RW = 0.2, PH = 0.042, RB = 0.006;
+const float RM = 1.0, RW = 0.2, PH = 0.042, RB = 0.008;
 // The bars: from just inside the inner edge to the engraved rim, a constant width.
-const float BR0 = 0.818, BR1 = 1.118, BHW = 0.0092, BB = 0.0028;
+const float BR0 = 0.818, BR1 = 1.118, BHW = 0.0092, BB = 0.0042;
 // A bar's least height (an empty slice still shows) and its full rise.
 const float BMIN = 0.012, BRISE = 0.3;
 
@@ -159,10 +159,38 @@ float softShadow(vec3 ro, vec3 rd){
   return clamp(res, 0.0, 1.0);
 }
 
-float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-
 // The head of the line of light: where the copy has got to.
 vec3 headPos(){ float a = uProg * TAU; float r = RM - RW - 0.003; return vec3(sin(a) * r, 0.021, -cos(a) * r); }
+
+// How much of the way along rd is open: bars hide the studio from each
+// other, so the gaps between them fall dark as they do in a photograph.
+float openness(vec3 ro, vec3 rd){
+  float res = 1.0, t = 0.006;
+  for (int i = 0; i < 20; i++) {
+    float h = map(ro + rd * t);
+    res = min(res, 8.0 * h / t);
+    t += clamp(h, 0.006, 0.08);
+    if (res < 0.01 || t > 0.9) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+// Light from a small glowing source near the ring (the slot, the head of the
+// copied line): diffuse on the matte part, a highlight on the metal.
+vec3 glow(vec3 p, vec3 n, vec3 rd, vec3 L, vec3 colour, float rough){
+  vec3 l = L - p;
+  float d2 = dot(l, l);
+  l *= inversesqrt(d2);
+  float ndl = max(dot(n, l), 0.0);
+  vec3 h = normalize(l - rd);
+  float a = rough * rough;
+  float nh = max(dot(n, h), 0.0);
+  float D = a * a / (3.14159 * pow(nh * nh * (a * a - 1.0) + 1.0, 2.0));
+  return colour * ndl * (0.15 + D * 0.08) / (1.0 + d2 * 60.0);
+}
+
+float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
 
 vec3 shade(vec3 p, vec3 n, vec3 rd){
   float r = length(p.xz);
@@ -175,6 +203,9 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   float v = spdBar(c);
   // Turned on a lathe: fine circular grooves on the plinth's top face.
   if (top && !onBar) n = normalize(n + rad * 0.01 * sin(r * 700.0));
+  // Each bar cut on its own: a hair of tilt and tint, as no two are the same.
+  float seed = hash12(vec2(c, 7.31));
+  if (onBar) n = normalize(n + tg * (seed - 0.5) * 0.012 + vec3(0.0, 1.0, 0.0) * (hash12(vec2(c, 2.9)) - 0.5) * 0.008);
   vec3 rf = reflect(rd, n);
   vec3 bt = normalize(cross(n, tg) + 0.0001);
   // Brushed satin: the reflection smeared along the grooves, a little across.
@@ -190,9 +221,15 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
   float fr = pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
   // Aluminium: bright and a touch cool, nearly white at grazing angles. The
   // bars a shade darker than the plinth, so the crown reads against it.
-  vec3 F0 = onBar ? vec3(0.86, 0.865, 0.87) : vec3(0.913, 0.921, 0.925);
+  vec3 F0 = onBar ? vec3(0.86, 0.865, 0.87) * (0.96 + 0.06 * seed) : vec3(0.913, 0.921, 0.925);
   float ao = occlusion(p, n);
-  vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.3 + 0.7 * ao) + vec3(0.003) * ao;
+  // What the reflection sees past the other bars: dark where they stand.
+  float open = rf.y > -0.2 ? mix(0.12, 1.0, openness(p + n * 0.003, rf)) : 1.0;
+  vec3 col = e * (F0 + (1.0 - F0) * fr) * (0.3 + 0.7 * ao) * open + vec3(0.003) * ao;
+  // The slot and the head of the line light the metal round them, orange.
+  float rough = onBar ? 0.32 : 0.22;
+  col += glow(p, n, rd, vec3(0.0, 0.03, -RM), ORANGE * (0.6 + 2.6 * uNow), rough) * F0;
+  if (uProg > 0.0005) col += glow(p, n, rd, headPos(), ORANGE * 1.4, rough) * F0;
   // Bead-blasted bars: besides the mirror, a soft sheen from the softbox
   // overhead, so a wall that faces the dark still reads as metal.
   if (onBar) col += vec3(0.05, 0.049, 0.047) * (0.35 + 0.65 * max(n.y, 0.0)) * (0.4 + 0.6 * ao) * (0.6 + 0.4 * max(dot(n, -rd), 0.0));
@@ -203,8 +240,8 @@ vec3 shade(vec3 p, vec3 n, vec3 rd){
     float age = (1.0 - c / NB) * NB;
     float warm = exp(-age / 6.0);
     // The cap: lit on top of each new bar, the faster the brighter.
-    if (top) col = mix(col, ORANGE * (0.5 + 1.8 * v), warm * 0.8);
-    else col += ORANGE * 0.12 * warm * smoothstep(PH, PH + h, p.y);
+    if (top) col += ORANGE * warm * (0.08 + 0.5 * v) * (0.4 + 0.6 * fr + 0.6 * ao);
+    else col += ORANGE * 0.05 * warm * smoothstep(PH, PH + h, p.y);
     // The average: a hairline round every bar that reaches it.
     float ya = PH + BMIN + BRISE * uAvg;
     if (!top && uAvg > 0.0) col = mix(col, vec3(1.0, 0.97, 0.92) * 1.3, (1.0 - smoothstep(0.0012, 0.0026, abs(p.y - ya))) * 0.8);
@@ -263,7 +300,11 @@ void main(){
     col = BG * (0.3 + 0.7 * ao) + vec3(0.0062, 0.006, 0.0056) * pool * (0.15 + 0.85 * sh) * ao;
     vec3 rr = reflect(rd, vec3(0.0, 1.0, 0.0));
     float t2 = march(p + rr * 0.002, rr);
-    if (t2 > 0.0) { vec3 q = p + rr * t2; col += shade(q, nrm(q), rr) * 0.06 * exp(-t2 * 3.0); }
+    if (t2 > 0.0) {
+      vec3 q = p + rr * t2;
+      float fl = 0.04 + 0.96 * pow(1.0 - max(-rd.y, 0.0), 5.0);
+      col += shade(q, nrm(q), rr) * (0.05 + 0.5 * fl) * exp(-t2 * 2.2);
+    }
     float inner = RM - RW - r;
     // The light thrown on the floor inside fades over a wide angle at its ends:
     // a sharp cut there drew a dark wedge with straight edges.
