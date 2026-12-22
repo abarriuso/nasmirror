@@ -417,6 +417,7 @@ npm run tauri dev     # window with hot reload
 npm run lint          # oxlint
 npm test              # frontend tests (vitest)
 npm run test:rust     # engine tests (cargo test)
+npm run test:lighthouse  # performance and accessibility of the window (needs Chrome or Edge)
 npm run tauri build   # MSI + NSIS installers in src-tauri/target/release/bundle
 ```
 

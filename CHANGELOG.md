@@ -47,6 +47,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Screens open at once, the History screen included, and the ring is drawn
   in step with the display's refresh rate.
 - The ring's bars no longer shimmer (moiré) and it uses less of the GPU.
+- The faintest text is lighter, to be readable (WCAG AA contrast).
 
 ## [0.10.0] - 2026-12-18
 

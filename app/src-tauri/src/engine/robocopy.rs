@@ -8,6 +8,7 @@ use tokio::process::{Child, Command};
 
 use super::breakdown::{Breakdown, BreakdownSnapshot};
 use super::console::ConsoleLines;
+use super::tail::Tail;
 use super::types::{AdvancedOptions, CopyMode, DeletionGroup, RobocopySummary, ScanTotals};
 
 /// Flags shared by the scan (`/L`) and the actual copy. Deliberately does NOT
@@ -120,7 +121,7 @@ pub struct LineParser {
 
 impl LineParser {
     pub fn new(src: &str, dst: &str) -> Self {
-        let prefix = |path: &str| format!("{}\\", super::normalize(&super::lexical_normalize(path)));
+        let prefix = |path: &str| format!("{}\\", super::paths::normalize(&super::paths::lexical_normalize(path)));
         Self {
             src_prefix: prefix(src),
             dst_prefix: prefix(dst),
@@ -456,7 +457,7 @@ pub async fn scan(
     let mut current_dir = String::new();
     let mut last_report = tokio::time::Instant::now();
     let mut errors = ErrorLog::default();
-    let mut tail: Vec<String> = Vec::new();
+    let mut tail = Tail::new(20);
     loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = child.start_kill();
@@ -509,9 +510,6 @@ pub async fn scan(
             }
             RcLine::Other(line) => {
                 tail.push(line);
-                if tail.len() > 20 {
-                    tail.remove(0);
-                }
             }
         }
     }
@@ -550,12 +548,12 @@ pub async fn scan(
     // A folder line does not say whether the folder is new (/NC drops the
     // class), so new folders, empty ones included, come from the summary's
     // "Dirs" row (Copied column).
-    found.dirs_to_create = parse_summary(&tail, code).map_or(0, |s| s.dirs_copied);
+    found.dirs_to_create = parse_summary(&tail.into_lines(), code).map_or(0, |s| s.dirs_copied);
     Ok(Some(ScanOutcome {
         totals: found,
         warning,
         deletion_groups: deletions.groups.len() as u64,
-        deletions: deletions.largest(super::folder_name(src).as_deref()),
+        deletions: deletions.largest(super::paths::folder_name(src).as_deref()),
         breakdown: breakdown.snapshot(),
         signals,
     }))

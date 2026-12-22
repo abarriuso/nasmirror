@@ -2,7 +2,8 @@
  * A pretend backend for `npm run dev` in a plain browser, where there is no
  * Tauri: made-up jobs, history and a copy that runs on timers, so every
  * screen can be seen and designed without touching real files. Loaded only
- * in development and outside Tauri (see main.tsx); never in a build.
+ * in development and in the build Lighthouse audits, outside Tauri (see
+ * main.tsx); never in the app's builds.
  */
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { emit } from '@tauri-apps/api/event'

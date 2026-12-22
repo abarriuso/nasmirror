@@ -9,8 +9,9 @@ import { ModeProvider } from './ModeProvider'
 
 async function start() {
   // `npm run dev` in a plain browser: a pretend backend with made-up jobs,
-  // to see and design every screen. Dropped from builds.
-  if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
+  // to see and design every screen. Also in the build that Lighthouse audits
+  // (`--mode demo`). Dropped from the app's builds.
+  if ((import.meta.env.DEV || import.meta.env.MODE === 'demo') && !('__TAURI_INTERNALS__' in window)) {
     const { installMockBackend } = await import('./dev/mockBackend')
     installMockBackend()
   }

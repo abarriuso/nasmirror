@@ -2,9 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
+  # The release runs it before building the installers.
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,7 +32,32 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - run: node scripts/check-version.mjs
       - run: npm run build
+      - name: The pretend backend is not in the build
+        shell: bash
+        run: "! ls dist/assets | grep -i mockBackend"
+
+  lighthouse:
+    name: Lighthouse (performance, accessibility, best practices)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run test:lighthouse
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse
+          path: app/lighthouse
 
   backend:
     name: Backend (clippy + tests)
@@ -48,4 +78,8 @@ jobs:
         shell: bash
         run: mkdir -p ../dist
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Install restic, for the test that backs up with it
+        run: choco install restic --yes --no-progress
       - run: cargo test --locked
+        env:
+          NASMIRROR_TEST_RESTIC: 1
