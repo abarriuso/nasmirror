@@ -48,6 +48,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in step with the display's refresh rate.
 - The ring's bars no longer shimmer (moiré) and it uses less of the GPU.
 - The faintest text is lighter, to be readable (WCAG AA contrast).
+- The home screen appears whole when the window opens: nothing moves as it
+  loads, and jobs with runs no longer read "No runs yet" for a moment.
 
 ## [0.10.0] - 2026-12-18
 

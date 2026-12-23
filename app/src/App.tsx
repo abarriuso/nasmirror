@@ -162,7 +162,7 @@ export default function App() {
   const cancelRequestedRef = useRef(false)
 
   const refreshHistory = () => {
-    api
+    return api
       .listHistory()
       .then((entries) => {
         setHistory(entries)
@@ -172,12 +172,13 @@ export default function App() {
   }
 
   useEffect(() => {
-    api
+    const profilesRead = api
       .listProfiles()
       .then(setProfiles)
       .catch((e) => showError(errorMessage(e)))
-      .finally(() => setLoadingProfiles(false))
-    refreshHistory()
+    // Shown together: jobs without their history read as never run, and
+    // everything below the overview moved when it arrived.
+    void Promise.all([profilesRead, refreshHistory()]).then(() => setLoadingProfiles(false))
     const unlisten = onJobEvent(handleJobEvent)
     // Closing the window ends robocopy with it (it is tied to NASMirror):
     // with a job running, ask first, and stop the job properly so its
@@ -824,9 +825,19 @@ function ProfileList({
     else if (e.key === 'Escape') closePasswords()
   }
 
+  // Nothing to see until it is all read, which takes milliseconds: neither "no
+  // jobs" before the jobs appear, nor a part that the next one pushes down.
+  if (loading) {
+    return (
+      <div className="profile-list" aria-busy="true" aria-live="polite">
+        <span className="sr-only">Loading jobs…</span>
+      </div>
+    )
+  }
+
   return (
     <div className="profile-list">
-      {!loading && profiles.length > 0 && <HomeOverview profiles={profiles} history={history} now={now} />}
+      {profiles.length > 0 && <HomeOverview profiles={profiles} history={history} now={now} />}
       <div className={`screen-head${profiles.length > 0 ? ' screen-head--section' : ''}`}>
         {profiles.length > 0 ? (
           <h2 className="section-title">
@@ -839,14 +850,7 @@ function ProfileList({
           New job
         </button>
       </div>
-      {/* Placeholder cards while profiles load from disk, so the "no saved
-          jobs" message does not flash before the existing jobs appear. */}
-      {loading && (
-        <div aria-busy="true" aria-live="polite">
-          <span className="sr-only">Loading jobs…</span>
-        </div>
-      )}
-      {!loading && profiles.length === 0 && (
+      {profiles.length === 0 && (
         <div className="empty">
           <p className="empty__title">Nothing to copy yet.</p>
           <p className="empty__text">

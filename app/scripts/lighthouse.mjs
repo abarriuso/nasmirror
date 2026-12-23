@@ -12,6 +12,8 @@ import lighthouse, { desktopConfig } from 'lighthouse'
 import { build, preview } from 'vite'
 
 const MINIMUMS = { performance: 0.9, accessibility: 1, 'best-practices': 1 }
+/** What moves while loading: past 0.1 it is noticed (Core Web Vitals). */
+const MAX_LAYOUT_SHIFT = 0.1
 const OUT = 'lighthouse'
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 
@@ -55,6 +57,10 @@ try {
       }
     }
   }
+  const shift = lhr.audits['cumulative-layout-shift'].numericValue
+  const still = shift <= MAX_LAYOUT_SHIFT
+  failed ||= !still
+  console.log(`${still ? 'ok  ' : 'FAIL'} layout shift: ${shift?.toFixed(3)} (maximum ${MAX_LAYOUT_SHIFT})`)
 } finally {
   try {
     chrome.kill()
