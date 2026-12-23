@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
 ### Added
 - A guard against ransomware. Before copying, the scan looks for what
   encrypted files leave behind: extensions ransomware gives them, ransom
@@ -48,6 +50,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in step with the display's refresh rate.
 - The ring's bars no longer shimmer (moiré) and it uses less of the GPU.
 - The faintest text is lighter, to be readable (WCAG AA contrast).
+- `install.ps1` checks the installer it downloads against the SHA-256
+  GitHub gives for it, and stops if they differ.
+
+### Security
+- Updated the cookie library past its advisory.
 
 ## [0.10.0] - 2026-12-18
 

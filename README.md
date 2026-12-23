@@ -321,6 +321,19 @@ by hand:
   would delete, folder by folder. Deleting from a root, deleting 1,000 items
   or 1 GB or more, or deleting a folder named like the source needs an
   explicit yes, and an unattended run refuses it.
+- **Ransomware guard** (robocopy) — if what is about to be copied looks
+  encrypted (known extensions, ransom notes, files renamed in bulk, far more
+  changes than usual), the preview asks for an explicit yes and an unattended
+  run refuses. It is a warning, not a protection: only versioned copies
+  (restic) let you go back.
+- **Verify a backup** — reads the copy back and compares it byte for byte with
+  the source, a sample or all of it, to find files that went bad.
+- **Knows your drive** — a USB drive is recognised by its volume, whatever
+  letter it gets, and another drive at that letter is never written to. The
+  card shows whether the drive or NAS is there, the room left, when it will
+  be full and its health, and can eject it.
+- **Files in use** (optional) — copies files open in other programs from a
+  Windows shadow copy. Needs NASMirror to run as administrator.
 - **Wake-on-LAN** — if the NAS is off, it wakes it over the network first.
 - **SMB credentials** — connects to network shares with a user name and
   password. The password is never written to disk.
