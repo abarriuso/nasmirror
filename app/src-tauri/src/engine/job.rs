@@ -254,7 +254,10 @@ impl<'a, E: Fn(JobEvent) + Send + Sync + 'static> Job<'a, E> {
                 ));
                 self.phase(JobPhase::Checking, format!("{name} found at {destination}"));
                 self.profile.destination = destination;
-                Ok(())
+                // Checked again where it is now: the drive may have taken the
+                // letter the source is on, and hold the source inside it.
+                validate_paths(&self.profile.source, &self.profile.destination)
+                    .map_err(|e| Ending::because(Outcome::Failed, e.to_string()))
             }
             Whereabouts::Replaced { found } => {
                 let letter = self.profile.destination.get(..2).unwrap_or("");
@@ -356,7 +359,11 @@ impl<'a, E: Fn(JobEvent) + Send + Sync + 'static> Job<'a, E> {
     /// Files open in other programs need a shadow copy, which needs an administrator.
     fn warn_if_not_elevated(&mut self) {
         if self.wants_shadow() && !self.req.dry_run && !shadow::is_elevated() {
-            self.notice = Some(format!("{}.", capitalize(shadow::NOT_ELEVATED)));
+            // Kept besides a drive found under another letter.
+            self.notice = join_notices(
+                self.notice.take(),
+                Some(format!("{}.", capitalize(shadow::NOT_ELEVATED))),
+            );
         }
     }
 
@@ -504,6 +511,11 @@ impl<'a, E: Fn(JobEvent) + Send + Sync + 'static> Job<'a, E> {
         match tokio::task::spawn_blocking(move || Shadow::create(&source)).await {
             Ok(Ok(shadow)) => {
                 copy_profile.source = shadow.path_of(&self.profile.source);
+                let adv = &mut copy_profile.advanced;
+                for list in [&mut adv.exclude_dirs, &mut adv.exclude_files] {
+                    let there = shadow.exclusions_of(&self.profile.source, list);
+                    list.extend(there);
+                }
                 self.shadow = Some(shadow);
             }
             Ok(Err(why)) => {
@@ -1357,6 +1369,29 @@ mod tests {
         let error = result.error.unwrap_or_default();
         assert!(error.contains("is a different drive"), "{error}");
         t.assert_untouched();
+    }
+
+    /// The job's drive took another letter, where the destination turns out
+    /// to be the source itself.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_moved_drive_is_checked_against_the_source_again() {
+        let t = Scratch::new();
+        let src = t.src.display().to_string();
+        let serial = local_volume_serial(&src).unwrap();
+        let free = ('D'..='Z').rev().find(|&l| drives::volume_at(l).is_none()).unwrap();
+        let profile = Profile {
+            destination: drives::with_letter(&src, free),
+            destination_volume: Some(drives::VolumeId { serial, label: "BACKUP".into() }),
+            ..t.profile()
+        };
+        let (result, events) = run_with_events(request(profile), &t.logs).await;
+        assert_eq!(result.outcome, Outcome::Failed);
+        assert_eq!(result.error, Some(PathError::SameSourceAndDestination.to_string()));
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            JobEvent::Phase { phase: JobPhase::Scanning | JobPhase::Copying, .. }
+        )));
     }
 
     #[tokio::test]

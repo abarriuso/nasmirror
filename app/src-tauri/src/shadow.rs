@@ -75,6 +75,18 @@ fn inside(link: &Path, source: &str) -> String {
     }
 }
 
+/// Of the folders or files a job leaves out, those named by their full path
+/// on `source`'s drive, as they are called inside the shadow copy: robocopy
+/// compares full paths, and would copy them from there.
+fn exclusions_inside(link: &Path, source: &str, excluded: &[String]) -> Vec<String> {
+    let letter = crate::drives::letter_of(source);
+    excluded
+        .iter()
+        .filter(|x| letter.is_some() && crate::drives::letter_of(x) == letter)
+        .map(|x| inside(link, &x.replace('/', "\\")))
+        .collect()
+}
+
 /// A hidden PowerShell's output, or what it said went wrong.
 #[cfg(windows)]
 fn powershell(script: &str) -> Result<String, String> {
@@ -184,6 +196,11 @@ impl Shadow {
     pub fn path_of(&self, source: &str) -> String {
         inside(&self.link, source)
     }
+
+    /// What to leave out besides `excluded` when copying from here.
+    pub fn exclusions_of(&self, source: &str, excluded: &[String]) -> Vec<String> {
+        exclusions_inside(&self.link, source, excluded)
+    }
 }
 
 impl Drop for Shadow {
@@ -205,6 +222,17 @@ mod tests {
         assert_eq!(inside(link, r"C:\"), r"C:\data\shadow-3F2504E0");
         assert_eq!(volume_of(r"d:\Projects").as_deref(), Some(r"D:\"));
         assert_eq!(volume_of(r"\\nas\share"), None);
+    }
+
+    #[test]
+    fn full_path_exclusions_hold_inside_the_shadow_copy() {
+        let link = Path::new(r"C:\data\shadow-3F2504E0");
+        let excluded = [r"c:\Users\me\Private", "C:/Users/me/Tmp", "node_modules", r"E:\Backup\Keep"]
+            .map(String::from);
+        assert_eq!(
+            exclusions_inside(link, r"C:\Users\me", &excluded),
+            [r"C:\data\shadow-3F2504E0\Users\me\Private", r"C:\data\shadow-3F2504E0\Users\me\Tmp"]
+        );
     }
 
     #[test]
