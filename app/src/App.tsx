@@ -4,6 +4,7 @@ import { api, onJobEvent } from './api'
 import type {
   Breakdown,
   DeletionGroup,
+  EndpointStatus,
   HistoryEntry,
   JobEvent,
   JobPhase,
@@ -12,6 +13,7 @@ import type {
   PreviewStamp,
   Profile,
   ScanTotals,
+  SpaceCheck,
 } from './types'
 import { PREVIEW_MAX_AGE_MS } from './types'
 import { ProfileForm } from './components/ProfileForm'
@@ -29,6 +31,10 @@ import { askToConfirm, showError } from './dialogs'
 import type { SpeedSample } from './components/SpeedChart'
 import { FINE_MS, foldInto, type Bucket } from './speedHistory'
 import { HomeOverview, RunStrip } from './components/HomeOverview'
+import { DriveNotice, EjectButton, EndpointLine, VerifyStatus, WakeButton } from './components/Endpoints'
+import { useVerifications } from './verify'
+import { useEndpoints } from './endpoints'
+import { jobInsights } from './insights'
 import { jobHealth } from './home'
 import { useNow } from './useNow'
 import {
@@ -60,6 +66,10 @@ type View =
       deletionGroups: number
       /** Why the deletions need an explicit yes; `null` when routine. */
       confirmDeletions: string | null
+      /** Why the copy looks like ransomware's work; `null` when it does not. */
+      suspicious: string | null
+      /** The destination's room against what the copy writes. */
+      space: SpaceCheck | null
       /** What would be copied, by kind, folder and size. */
       breakdown: Breakdown | null
       /** When the scan was made, and of which drive: sent back with the confirmation. */
@@ -136,6 +146,8 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [loadingProfiles, setLoadingProfiles] = useState(true)
   const [history, setHistory] = useState<HistoryEntry[]>([])
+  // Until the first read, an empty history is not "no runs yet".
+  const [historyRead, setHistoryRead] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const lastBytesRef = useRef<{
     atMs: number
@@ -152,7 +164,10 @@ export default function App() {
   const refreshHistory = () => {
     api
       .listHistory()
-      .then(setHistory)
+      .then((entries) => {
+        setHistory(entries)
+        setHistoryRead(true)
+      })
       .catch(() => {})
   }
 
@@ -252,6 +267,8 @@ export default function App() {
           deletions: event.deletions,
           deletionGroups: event.deletion_groups,
           confirmDeletions: event.confirm_deletions,
+          suspicious: event.suspicious ?? null,
+          space: event.space ?? null,
           breakdown: event.breakdown,
           stamp: event.preview_stamp,
         }
@@ -350,6 +367,8 @@ export default function App() {
     deletions: DeletionGroup[]
     deletionGroups: number
     confirmDeletions: string | null
+    suspicious: string | null
+    space: SpaceCheck | null
     breakdown: Breakdown | null
     stamp: PreviewStamp | null
   } | null>(null)
@@ -394,6 +413,8 @@ export default function App() {
         deletions: [],
         deletionGroups: 0,
         confirmDeletions: null,
+        suspicious: null,
+        space: null,
         breakdown: null,
         stamp: null,
       }
@@ -408,6 +429,8 @@ export default function App() {
         deletions: found.deletions,
         deletionGroups: found.deletionGroups,
         confirmDeletions: found.confirmDeletions,
+        suspicious: found.suspicious,
+        space: found.space,
         breakdown: found.breakdown,
         stamp: found.stamp,
         notice,
@@ -566,6 +589,8 @@ export default function App() {
     setView({ kind: 'list' })
   }
   const section = view.kind === 'history' ? 'history' : 'jobs'
+  // The whole run's speed for its results: the older part in buckets, then the rest.
+  const resultSpeed = useMemo(() => [...job.coarse, ...job.samples], [job.coarse, job.samples])
   // A new screen fades in; the same screen with new numbers does not.
   const screenKey = view.kind === 'preview' ? `preview-${view.jobId}` : view.kind
   // Each screen opens at its top, not where the last one was scrolled to.
@@ -606,7 +631,15 @@ export default function App() {
 
       <main ref={mainRef} className={`app-main app-main--${view.kind}`}>
         <div className="screen" key={screenKey}>
-        {view.kind === 'history' && <HistoryPanel />}
+        {view.kind === 'history' && (
+          <HistoryPanel
+            initial={historyRead ? history : null}
+            onChange={(entries) => {
+              setHistory(entries)
+              setHistoryRead(true)
+            }}
+          />
+        )}
 
         {view.kind === 'list' && (
           <ProfileList
@@ -618,6 +651,7 @@ export default function App() {
             onEdit={(p) => setView({ kind: 'form', editing: p })}
             onDelete={deleteProfile}
             onRun={startPreview}
+            onProfiles={setProfiles}
           />
         )}
 
@@ -661,6 +695,8 @@ export default function App() {
             deletions={view.deletions}
             deletionGroups={view.deletionGroups}
             confirmDeletions={view.confirmDeletions}
+            suspicious={view.suspicious}
+            space={view.space}
             breakdown={view.breakdown}
             notice={view.notice}
             steps={job.steps}
@@ -703,6 +739,7 @@ export default function App() {
             steps={job.steps}
             planned={job.planned}
             copied={job.copied}
+            speed={resultSpeed}
             onClose={goToList}
             onOpenLogDir={() => api.openLogDir()}
           />
@@ -721,9 +758,12 @@ function ProfileList({
   onEdit,
   onDelete,
   onRun,
+  onProfiles,
   history,
 }: {
   profiles: Profile[]
+  /** The jobs as saved after a change made from a card (a new backup drive). */
+  onProfiles: (profiles: Profile[]) => void
   /** Newest first, for each card's last run. */
   history: HistoryEntry[]
   busy: boolean
@@ -734,12 +774,25 @@ function ProfileList({
   onRun: (p: Profile, password: string, resticPassword: string) => void
 }) {
   const [runningPasswordFor, setRunningPasswordFor] = useState<Profile | null>(null)
+  // What the passwords are asked for: running the job, or checking its backup.
+  const [passwordsTo, setPasswordsTo] = useState<'run' | 'verify' | 'verify_full'>('run')
+  const { verifications, start: startVerify, stop: stopVerify } = useVerifications()
+  const advanced = useAdvanced()
   const [password, setPassword] = useState('')
   const [resticPassword, setResticPassword] = useState('')
   // "2 h ago" moves on while the list is open.
   const now = useNow(true, 60_000)
+  // Whether each NAS and drive is there, and the room left, while the list is open.
+  const paths = useMemo(() => profiles.flatMap((p) => [p.source, p.destination]), [profiles])
+  // Drives plugged in while the list is open (`plugged`): the card offers to copy to them now.
+  const { endpoints, plugged, refresh: refreshEndpoints } = useEndpoints(paths, !loading)
   // Each job's runs read once per change, not on every keystroke in a password field.
   const healths = useMemo(() => new Map(profiles.map((p) => [p.id, jobHealth(p, history, now)])), [profiles, history, now])
+  // What the runs say about each destination: when it fills up, whether it got slow.
+  const insights = useMemo(
+    () => new Map(profiles.map((p) => [p.id, jobInsights(p, history, now, endpoints.get(p.destination)?.free_bytes ?? null)])),
+    [profiles, history, now, endpoints],
+  )
 
   const closePasswords = () => {
     setRunningPasswordFor(null)
@@ -747,9 +800,23 @@ function ProfileList({
     setResticPassword('')
   }
   const runWithPasswords = (p: Profile) => {
+    if (passwordsTo !== 'run') {
+      startVerify(p, passwordsTo === 'verify_full', password, resticPassword)
+      closePasswords()
+      return
+    }
     if (busy) return
     onRun(p, password, resticPassword)
     closePasswords()
+  }
+  /** Checks the job's backup, asking for its passwords first if it has any. */
+  const verify = (p: Profile, full: boolean) => {
+    if (p.credentials || p.engine === 'restic') {
+      setPasswordsTo(full ? 'verify_full' : 'verify')
+      setRunningPasswordFor(p)
+    } else {
+      startVerify(p, full, '', '')
+    }
   }
   // Enter runs the job from either password field; Escape backs out.
   const passwordKeys = (p: Profile) => (e: KeyboardEvent<HTMLInputElement>) => {
@@ -803,6 +870,7 @@ function ProfileList({
               <span className="profile-card__paths" title={`${p.source} → ${p.destination}`}>
                 {p.source} <span className="profile-card__arrow">→</span> {p.destination}
               </span>
+              <ProfileWhere profile={p} endpoints={endpoints} />
               <div className="profile-card__meta">
               <div className="profile-card__badges">
                 {/* Restic ignores the copy mode. */}
@@ -823,6 +891,18 @@ function ProfileList({
                   {health.detail}
                 </span>
               )}
+              <DriveNotice profile={p} status={endpoints.get(p.destination)} onProfiles={onProfiles} />
+              <VerifyStatus verification={verifications.get(p.id)} now={now} onStop={() => stopVerify(p.id)} />
+              {endpoints.get(p.destination)?.reachable && now - (plugged.get(p.destination) ?? -Infinity) < 10 * 60_000 && (
+                <span className="profile-card__health profile-card__health--plugged">
+                  The drive was just plugged in: start the copy now?
+                </span>
+              )}
+              {insights.get(p.id)!.map((i) => (
+                <span key={i.text} className={`profile-card__health profile-card__health--${i.tone}`} title={i.text}>
+                  {i.text}
+                </span>
+              ))}
             </div>
             <RunStrip health={health} />
             <div className="profile-card__actions">
@@ -848,8 +928,12 @@ function ProfileList({
                       onKeyDown={passwordKeys(p)}
                     />
                   )}
-                  <button className="primary" disabled={busy} onClick={() => runWithPasswords(p)}>
-                    {p.engine === 'restic' ? 'Back up' : 'Preview'}
+                  <button
+                    className="primary"
+                    disabled={busy && passwordsTo === 'run'}
+                    onClick={() => runWithPasswords(p)}
+                  >
+                    {passwordsTo !== 'run' ? 'Check' : p.engine === 'restic' ? 'Back up' : 'Preview'}
                   </button>
                   <button type="button" onClick={closePasswords}>
                     Cancel
@@ -860,6 +944,7 @@ function ProfileList({
                   disabled={busy}
                   onClick={() => {
                     if (p.credentials || p.engine === 'restic') {
+                      setPasswordsTo('run')
                       setRunningPasswordFor(p)
                     } else {
                       onRun(p, '', '')
@@ -868,6 +953,41 @@ function ProfileList({
                 >
                   Start
                 </button>
+              )}
+              {verifications.get(p.id)?.state !== 'running' && runningPasswordFor?.id !== p.id && (
+                <>
+                  <button
+                    type="button"
+                    className="quiet"
+                    title={
+                      p.engine === 'restic'
+                        ? 'Have restic read back 5% of the backup and check it against its hashes'
+                        : 'Read a random sample of the backup and compare it byte for byte with the source'
+                    }
+                    onClick={() => verify(p, false)}
+                  >
+                    Verify
+                  </button>
+                  {advanced && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      title="Read the whole backup and compare every file: on a large one this takes hours"
+                      onClick={() => verify(p, true)}
+                    >
+                      Verify all
+                    </button>
+                  )}
+                </>
+              )}
+              <EjectButton status={endpoints.get(p.destination)} disabled={busy} onDone={refreshEndpoints} />
+              {p.wake_on_lan && (
+                <WakeButton
+                  profile={p}
+                  online={[p.source, p.destination].some((x) => endpoints.get(x)?.kind === 'share' && endpoints.get(x)?.reachable)}
+                  disabled={busy}
+                  onDone={refreshEndpoints}
+                />
               )}
               <button className="quiet" onClick={() => onEdit(p)}>
                 Edit
@@ -881,6 +1001,23 @@ function ProfileList({
         })}
       </ul>
     </div>
+  )
+}
+
+/**
+ * Where the job copies from and to, as it stands: the destination always,
+ * the source only when it is a share or missing (a folder of this computer
+ * is nearly always there, and saying so on every card is noise).
+ */
+function ProfileWhere({ profile, endpoints }: { profile: Profile; endpoints: Map<string, EndpointStatus> }) {
+  const source = endpoints.get(profile.source)
+  const destination = endpoints.get(profile.destination)
+  const showSource = source !== undefined && (source.kind === 'share' || !source.reachable)
+  return (
+    <span className="profile-card__where">
+      {showSource && <EndpointLine label="From" status={source} />}
+      <EndpointLine label="To" status={destination} />
+    </span>
   )
 }
 
@@ -948,6 +1085,8 @@ function PreviewPanel({
   deletions,
   deletionGroups,
   confirmDeletions,
+  suspicious,
+  space,
   breakdown,
   notice,
   steps,
@@ -968,6 +1107,10 @@ function PreviewPanel({
   deletionGroups: number
   /** Why the deletions need the box ticked before copying; `null` when routine. */
   confirmDeletions: string | null
+  /** Why the copy looks like ransomware's work, needing its own yes; `null` when it does not. */
+  suspicious: string | null
+  /** The destination's room against what the copy writes; `null` when unknown. */
+  space: SpaceCheck | null
   /** What would be copied, by kind, folder and size. */
   breakdown: Breakdown | null
   /** Why this preview was worked out again, if it was. */
@@ -981,7 +1124,14 @@ function PreviewPanel({
   onUseDestination: (destination: string) => void
 }) {
   const [understood, setUnderstood] = useState(false)
+  const [mine, setMine] = useState(false)
+  const [overfill, setOverfill] = useState(false)
   const advanced = useAdvanced()
+  const fits = space === null || space.needs_bytes <= space.free_bytes
+  const surelyShort = space !== null && space.adds_bytes > space.free_bytes
+  const blocked = (confirmDeletions !== null && (mirror ? scan.files_to_delete : 0) > 0 && !understood)
+    || (suspicious !== null && !mine)
+    || (surelyShort && !overfill)
   const filesToDelete = mirror ? scan.files_to_delete : 0
   const scanStep = steps.find((s) => s.phase === 'scanning')
   // The destination already holds a folder named like the source, and mirror
@@ -1016,6 +1166,30 @@ function PreviewPanel({
         )}
       </p>
       <Route source={source} destination={destination} />
+      {suspicious && (
+        <div className="preview-panel__danger preview-panel__ransom" role="alert">
+          <p className="preview-panel__ransom-title">
+            <strong>This copy looks like ransomware&apos;s work.</strong>
+          </p>
+          <p>{suspicious.charAt(0).toUpperCase() + suspicious.slice(1)}.</p>
+          <p>
+            If your files have been encrypted, <strong>do not copy</strong>: the destination still holds
+            them as they were, and copying would replace them. Cancel, disconnect this computer from the
+            network, and get help before running any backup.
+          </p>
+          <label className="deletions__confirm">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+            <span>These changes are mine (I encrypted, renamed or edited these files myself): copy anyway.</span>
+          </label>
+        </div>
+      )}
+      {space && <SpaceLine space={space} fits={fits} surelyShort={surelyShort} advanced={advanced} />}
+      {surelyShort && (
+        <label className="deletions__confirm preview-panel__overfill">
+          <input type="checkbox" checked={overfill} onChange={(e) => setOverfill(e.target.checked)} />
+          <span>Copy anyway: it will stop when the destination is full, with what it copied kept.</span>
+        </label>
+      )}
       {hasFiles(breakdown) && <ChangeBreakdown planned={breakdown} title="What will be copied" />}
       {intended && (
         <div className="preview-panel__stop">
@@ -1097,14 +1271,57 @@ function PreviewPanel({
         <button onClick={onCancel}>Cancel</button>
         <button
           className={filesToDelete > 0 ? 'danger' : 'primary'}
-          disabled={mustConfirm && !understood}
-          title={mustConfirm && !understood ? 'Tick the box above to confirm the deletions' : undefined}
+          disabled={blocked}
+          title={blocked ? 'Tick the boxes above to go ahead' : undefined}
           onClick={onConfirm}
         >
           {filesToDelete > 0 ? `Delete ${formatCount(filesToDelete)} and copy` : 'Copy now'}
         </button>
       </div>
     </div>
+  )
+}
+
+/**
+ * The destination's room against what the copy writes: a quiet line when it
+ * fits, a warning when it may not (the most it can need is more than is
+ * free), and a danger when even what it most likely adds is.
+ */
+function SpaceLine({
+  space,
+  fits,
+  surelyShort,
+  advanced,
+}: {
+  space: SpaceCheck
+  fits: boolean
+  surelyShort: boolean
+  advanced: boolean
+}) {
+  const free = formatBytes(space.free_bytes)
+  if (fits) {
+    return (
+      <p className="preview-panel__space">
+        {free} free on the destination{space.adds_bytes > 0 && <> · this copy adds about {formatBytes(space.adds_bytes)}</>}
+        {advanced && space.total_bytes > 0 && <> · {formatBytes(space.total_bytes)} in all</>}
+      </p>
+    )
+  }
+  return (
+    <p className={surelyShort ? 'preview-panel__danger' : 'preview-panel__space preview-panel__space--warn'} role="status">
+      {surelyShort ? (
+        <>
+          <strong>This copy does not fit.</strong> It adds about {formatBytes(space.adds_bytes)} and the
+          destination has {free} free. Make room on it, or copy to a larger one.
+        </>
+      ) : (
+        <>
+          <strong>It may not fit.</strong> Changed files replace their old version, so it most likely adds{' '}
+          {formatBytes(space.adds_bytes)}, but it writes up to {formatBytes(space.needs_bytes)} and the
+          destination has {free} free.
+        </>
+      )}
+    </p>
   )
 }
 

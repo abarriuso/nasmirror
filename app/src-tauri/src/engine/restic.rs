@@ -110,6 +110,29 @@ pub async fn init_repo(repo: &str, password: &str) -> Result<(), ResticError> {
 /// `restic forget --prune`: applies the retention policy (how many daily,
 /// weekly and monthly snapshots to keep) and deletes the data of snapshots
 /// that fall outside it.
+/// Checks the repository: its structure, and the data of a part of it
+/// (`subset`, as restic takes it: "5%") or all of it (None), read back
+/// and checked against its hashes.
+pub async fn check(repo: &str, password: &str, subset: Option<&str>) -> Result<(), ResticError> {
+    let mut cmd = base_command(repo, password);
+    cmd.arg("check");
+    match subset {
+        Some(subset) => cmd.arg(format!("--read-data-subset={subset}")),
+        None => cmd.arg("--read-data"),
+    };
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let output = output(&mut cmd).await?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if stderr.to_lowercase().contains("wrong password") {
+        return Err(ResticError::WrongPassword);
+    }
+    Err(ResticError::Failed(stderr))
+}
+
 pub async fn forget_and_prune(
     repo: &str,
     password: &str,
@@ -154,6 +177,10 @@ pub fn start_backup(
     cmd.arg("backup").arg(source).arg("--json");
     if dry_run {
         cmd.arg("--dry-run");
+    }
+    // restic takes the shadow copy itself; like ours, only as administrator.
+    if adv.shadow_copy && !dry_run && crate::shadow::is_elevated() {
+        cmd.arg("--use-fs-snapshot");
     }
     for d in &adv.exclude_dirs {
         if !d.is_empty() {

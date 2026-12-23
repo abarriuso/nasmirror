@@ -90,6 +90,10 @@ pub struct AdvancedOptions {
     /// links Windows cannot open, such as those a Linux tool made under WSL.
     #[serde(default)]
     pub follow_links: bool,
+    /// Read the source from a shadow copy (VSS), so files other programs
+    /// have open are copied too. Needs NASMirror to run as administrator.
+    #[serde(default)]
+    pub shadow_copy: bool,
 }
 fn default_threads() -> u32 {
     16
@@ -114,6 +118,7 @@ impl Default for AdvancedOptions {
             exclude_files: vec![],
             extra_flags: vec![],
             follow_links: false,
+            shadow_copy: false,
         }
     }
 }
@@ -136,6 +141,14 @@ pub struct Profile {
     pub engine: Engine,
     #[serde(default)]
     pub restic: ResticOptions,
+    /// The volume of a local destination drive, remembered when the job is
+    /// saved: the copy finds the drive under whatever letter it has now,
+    /// and refuses a different drive that took its letter.
+    #[serde(default)]
+    pub destination_volume: Option<crate::drives::VolumeId>,
+    /// Eject the destination drive once a copy has gone well.
+    #[serde(default)]
+    pub eject_after: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -242,6 +255,30 @@ pub enum Outcome {
     ConnectionError,
 }
 
+/// The destination's room against what a copy writes to it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpaceCheck {
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    /// The most the copy can need: every file to copy written in full, less
+    /// what mirror mode deletes.
+    pub needs_bytes: u64,
+    /// What it most likely adds: changed files replace their old version,
+    /// so only new files take room (estimated from a sample).
+    pub adds_bytes: u64,
+}
+
+impl SpaceCheck {
+    /// Even the most it can need fits.
+    pub fn fits(&self) -> bool {
+        self.needs_bytes <= self.free_bytes
+    }
+    /// Even what it most likely adds does not fit: it would stop halfway.
+    pub fn surely_short(&self) -> bool {
+        self.adds_bytes > self.free_bytes
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RobocopySummary {
     pub exit_code: i32,
@@ -284,6 +321,10 @@ pub struct JobResult {
     #[serde(default)]
     pub has_log: bool,
     pub elapsed_secs: f64,
+    /// What else the run did that is worth saying: the drive found under
+    /// another letter, ejected after the copy (or not).
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 /// A single progress sample. The engine sends raw counters rather than
@@ -353,6 +394,14 @@ pub enum JobEvent {
         /// `deletion_guard`); `None` when they are routine.
         #[serde(default)]
         confirm_deletions: Option<String>,
+        /// Why what would be copied looks like ransomware's work, needing an
+        /// explicit yes (see `guard`); `None` when it does not.
+        #[serde(default)]
+        suspicious: Option<String>,
+        /// The room left on the destination against what the copy writes,
+        /// when it could be read.
+        #[serde(default)]
+        space: Option<SpaceCheck>,
         /// What would be copied, by kind, folder and size.
         #[serde(default)]
         breakdown: BreakdownSnapshot,

@@ -8,6 +8,7 @@ use tokio::process::{Child, Command};
 
 use super::breakdown::{Breakdown, BreakdownSnapshot};
 use super::console::ConsoleLines;
+use super::tail::Tail;
 use super::types::{AdvancedOptions, CopyMode, DeletionGroup, RobocopySummary, ScanTotals};
 
 /// Flags shared by the scan (`/L`) and the actual copy. Deliberately does NOT
@@ -120,7 +121,7 @@ pub struct LineParser {
 
 impl LineParser {
     pub fn new(src: &str, dst: &str) -> Self {
-        let prefix = |path: &str| format!("{}\\", super::normalize(&super::lexical_normalize(path)));
+        let prefix = |path: &str| format!("{}\\", super::paths::normalize(&super::paths::lexical_normalize(path)));
         Self {
             src_prefix: prefix(src),
             dst_prefix: prefix(dst),
@@ -139,6 +140,13 @@ impl LineParser {
     /// The first component of `path` below the destination: the folder (or
     /// file) at the destination's top level that `path` belongs to, and
     /// whether it is a folder.
+    /// `path` below the destination, for a path robocopy printed under it.
+    pub fn relative_to_destination<'a>(&self, path: &'a str) -> Option<&'a str> {
+        path.get(..self.dst_prefix.len())
+            .filter(|head| head.to_lowercase() == self.dst_prefix)
+            .and_then(|_| path.get(self.dst_prefix.len()..))
+    }
+
     pub fn top_level(&self, path: &str) -> Option<(String, bool)> {
         let rest = path.get(self.dst_prefix.len()..)?;
         let mut parts = rest.splitn(2, '\\');
@@ -365,6 +373,8 @@ pub struct ScanOutcome {
     pub deletion_groups: u64,
     /// What would be copied, by kind of file, folder and size.
     pub breakdown: BreakdownSnapshot,
+    /// Signs of ransomware in what would be copied, to be judged (`guard`).
+    pub signals: super::guard::Signals,
 }
 
 /// How far the scan has got, as `scan` reports it a few times a second.
@@ -442,11 +452,12 @@ pub async fn scan(
     let mut found = ScanTotals::default();
     let mut breakdown = Breakdown::default();
     let mut deletions = DeletionTally::default();
+    let mut signals = super::guard::Signals::new();
     let mut dirs_scanned = 0u64;
     let mut current_dir = String::new();
     let mut last_report = tokio::time::Instant::now();
     let mut errors = ErrorLog::default();
-    let mut tail: Vec<String> = Vec::new();
+    let mut tail = Tail::new(20);
     loop {
         if cancel.load(Ordering::SeqCst) {
             let _ = child.start_kill();
@@ -478,23 +489,27 @@ pub async fn scan(
                 found.files_to_copy += 1;
                 found.bytes_to_copy += bytes;
                 breakdown.add(parser.relative_to_source(&path), bytes);
+                signals.copy(parser.relative_to_source(&path), bytes);
             }
-            // Without /PURGE robocopy lists extras but leaves them alone.
-            RcLine::Extra { path, bytes } if mode == CopyMode::Mirror => {
-                found.files_to_delete += 1;
-                found.bytes_to_delete += bytes.unwrap_or(0);
-                deletions.add(&parser, &path, bytes);
+            RcLine::Extra { path, bytes } => {
+                // A file the destination has and the source no longer does:
+                // with a new file of the same name plus an extension, a rename.
+                if let (Some(_), Some(relative)) = (bytes, parser.relative_to_destination(&path)) {
+                    signals.extra(relative);
+                }
+                // Without /PURGE robocopy lists extras but leaves them alone.
+                if mode == CopyMode::Mirror {
+                    found.files_to_delete += 1;
+                    found.bytes_to_delete += bytes.unwrap_or(0);
+                    deletions.add(&parser, &path, bytes);
+                }
             }
-            RcLine::Extra { .. } => {}
             RcLine::Dir { path } => {
                 dirs_scanned += 1;
                 current_dir = path;
             }
             RcLine::Other(line) => {
                 tail.push(line);
-                if tail.len() > 20 {
-                    tail.remove(0);
-                }
             }
         }
     }
@@ -533,13 +548,14 @@ pub async fn scan(
     // A folder line does not say whether the folder is new (/NC drops the
     // class), so new folders, empty ones included, come from the summary's
     // "Dirs" row (Copied column).
-    found.dirs_to_create = parse_summary(&tail, code).map_or(0, |s| s.dirs_copied);
+    found.dirs_to_create = parse_summary(&tail.into_lines(), code).map_or(0, |s| s.dirs_copied);
     Ok(Some(ScanOutcome {
         totals: found,
         warning,
         deletion_groups: deletions.groups.len() as u64,
-        deletions: deletions.largest(super::folder_name(src).as_deref()),
+        deletions: deletions.largest(super::paths::folder_name(src).as_deref()),
         breakdown: breakdown.snapshot(),
+        signals,
     }))
 }
 

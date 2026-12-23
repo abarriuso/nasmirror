@@ -1,6 +1,7 @@
 import { curveAt, monotoneCurve, type MonotoneCurve } from '../../chartMath'
 import type { SpeedSample } from '../speedChartRenderer'
-import { BARS, RING_SHADER, VERTEX_SHADER } from './ringShader'
+import { BARS, ringShader, VERTEX_SHADER } from './ringShader'
+import { QUALITY_DRAW, fpsCap, framesPerDraw, type RingSettings } from './ringSettings'
 
 /** What the ring shows, read afresh every frame. */
 export interface RingInput {
@@ -21,6 +22,8 @@ export interface RingRenderer {
   pick(clientX: number, clientY: number): RingSpot | null
   /** Marks a moment on the ring (0 to 1 from the window's start to now), or nothing. */
   setHover(u: number | null): void
+  /** How often and how finely to draw, from the user's settings: takes effect at once. */
+  setSettings(settings: RingSettings): void
   destroy(): void
 }
 
@@ -46,7 +49,8 @@ const SUBSAMPLES = 8
  * reports in bursts as files finish, and a bar per burst would only flicker.
  */
 const BLEND_MS = 1_500
-const MAX_BLEND = 6
+/** Enough neighbours to cover BLEND_MS with the minute's bars (about 0.2 s each). */
+const MAX_BLEND = 12
 const MIN_TOP_BYTES_PER_SEC = 1024 * 1024
 /** The fastest speed of the minute sits this far below the ring's tallest. */
 const HEADROOM = 1.15
@@ -55,15 +59,23 @@ const PROGRESS_SMOOTH_SEC = 0.35
 const CAMERA_SMOOTH_SEC = 0.12
 const SWAY_RAD = 0.22
 const SWAY_RATE = 0.12
-/** Drawn at up to twice the CSS size, scaled down by the browser for clean edges. */
-const MAX_SUPERSAMPLE = 2
+/**
+ * The buffer's size follows the quality setting (ringSettings): at normal,
+ * the screen's own pixels, the shader casting extra rays only where the
+ * bars crowd and at the ring's edge, which costs far less than drawing
+ * every pixel four times over. The ring is a detail of the copy screen and
+ * must stay light on the GPU. Never more pixels than this, whatever the setting.
+ */
 const MAX_BUFFER_PIXELS = 2_200_000
 /** Each step down the GPU cannot keep up at, from the full size. */
 const QUALITY_STEPS = [1, 0.62, 0.45]
 const CALIBRATE_FRAMES = 45
 const SLOW_FRAME_MS = 28
-/** Once settled, the ring moves slowly: 30 frames a second, all of them while dragged. */
-const IDLE_FRAME_MS = 1000 / 30
+/**
+ * Drawn on the frames the display shows (requestAnimationFrame follows its
+ * refresh: 60, 120, 165 Hz...), every one or one in a few as the frame rate
+ * setting caps it. When the system asks for less motion it settles to a few.
+ */
 const REDUCED_FRAME_MS = 1000 / 8
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
@@ -97,6 +109,7 @@ interface Gpu {
   uNow: WebGLUniformLocation | null
   uHover: WebGLUniformLocation | null
   uTime: WebGLUniformLocation | null
+  uRays: WebGLUniformLocation | null
   uAvg: WebGLUniformLocation | null
   uTicks: WebGLUniformLocation | null
 }
@@ -116,7 +129,10 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
 
 function setUp(gl: WebGLRenderingContext): Gpu | null {
   const vs = compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
-  const fs = compile(gl, gl.FRAGMENT_SHADER, RING_SHADER)
+  // Screen-space derivatives let the shader cast more rays where the bars
+  // crowd; nearly every GPU has them, and without them it casts one ray.
+  const derivatives = !!gl.getExtension('OES_standard_derivatives')
+  const fs = compile(gl, gl.FRAGMENT_SHADER, ringShader(derivatives))
   const program = gl.createProgram()
   const buffer = gl.createBuffer()
   const texture = gl.createTexture()
@@ -157,6 +173,7 @@ function setUp(gl: WebGLRenderingContext): Gpu | null {
     uNow: U('uNow'),
     uHover: U('uHover'),
     uTime: U('uTime'),
+    uRays: U('uRays'),
     uAvg: U('uAvg'),
     uTicks: U('uTicks'),
   }
@@ -180,7 +197,11 @@ function tearDown(gpu: Gpu) {
  * the system asks for less motion. Null when WebGL or the shader fails, for
  * the caller to show something else.
  */
-export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingInput): RingRenderer | null {
+export function createRingRenderer(
+  canvas: HTMLCanvasElement,
+  read: () => RingInput,
+  initial: RingSettings,
+): RingRenderer | null {
   const gl = canvas.getContext('webgl', {
     alpha: false,
     antialias: false,
@@ -209,12 +230,16 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   let progress = 0
   const cam = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 }
 
+  let settings = initial
   let cssW = 0
   let cssH = 0
+  // Steps down from the chosen quality when the GPU cannot keep up.
   let quality = 0
   let calibrating = true
-  let calibratedFrames = 0
-  let calibratedMs = 0
+  // The frame times of the current try, judged by their median: the first
+  // frames wait for the GPU to finish building the shader, and one such
+  // pause is not a GPU that cannot keep up.
+  let calibration: number[] = []
 
   // The camera as last drawn, and the moment marked.
   let drawnYaw = 0
@@ -226,13 +251,17 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
   let dragging = false
   let lastFrame = 0
   let lastDraw = 0
+  // The display's frame time, learnt from the frames it gives, and the count
+  // of frames since the last one drawn, for the frame rate cap.
+  let refreshMs = 0
+  let sinceDraw = 0
   let lastX = 0
   let lastY = 0
 
   function size() {
     if (cssW === 0 || cssH === 0) return
     const fit = Math.sqrt(MAX_BUFFER_PIXELS / (cssW * cssH))
-    const s = Math.min(MAX_SUPERSAMPLE, fit) * QUALITY_STEPS[quality]
+    const s = Math.min((window.devicePixelRatio || 1) * QUALITY_DRAW[settings.quality].scale, fit) * QUALITY_STEPS[quality]
     const w = Math.max(1, Math.round(cssW * s))
     const h = Math.max(1, Math.round(cssH * s))
     if (canvas.width !== w || canvas.height !== h) {
@@ -318,24 +347,33 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     const dt = lastFrame ? Math.min(0.1, (t - lastFrame) / 1000) : 1 / 60
     if (calibrating && lastFrame) {
       // Drawn every frame for a moment: if the GPU cannot keep up, draw smaller.
-      calibratedMs += t - lastFrame
-      if (++calibratedFrames === CALIBRATE_FRAMES) {
-        const slow = calibratedMs / calibratedFrames > SLOW_FRAME_MS
+      calibration.push(t - lastFrame)
+      if (calibration.length === CALIBRATE_FRAMES) {
+        const sorted = [...calibration].sort((a, b) => a - b)
+        const slow = sorted[sorted.length >> 1] > SLOW_FRAME_MS
         if (slow && quality < QUALITY_STEPS.length - 1) {
           quality++
           size()
         } else {
           calibrating = false
         }
-        calibratedFrames = 0
-        calibratedMs = 0
+        calibration = []
       }
+    }
+    if (lastFrame) {
+      // The shortest frames are the display's own; a late one (a busy
+      // moment, a frame dropped) does not count.
+      const gap = t - lastFrame
+      if (refreshMs === 0 || gap < refreshMs * 1.5) refreshMs = refreshMs === 0 ? gap : refreshMs + (gap - refreshMs) * 0.05
     }
     lastFrame = t
     const still = reduced?.matches ?? false
     const settling = Math.abs(cam.toYaw - cam.yaw) + Math.abs(cam.toPitch - cam.pitch) > 0.0005
-    const every = calibrating || dragging || settling || hover >= 0 ? 0 : still ? REDUCED_FRAME_MS : IDLE_FRAME_MS
-    if (t - lastDraw < every - 1) return
+    const every = still && !(calibrating || dragging || settling || hover >= 0) ? REDUCED_FRAME_MS : 0
+    if (every > 0 && t - lastDraw < every - 1) return
+    // While calibrating every frame is drawn, to time the GPU at full pace.
+    if (!calibrating && ++sinceDraw < framesPerDraw(fpsCap(settings.fps), refreshMs)) return
+    sinceDraw = 0
     const drawDt = lastDraw ? Math.min(0.25, (t - lastDraw) / 1000) : dt
     lastDraw = t
     if (gl!.isContextLost() || !gpu) return
@@ -350,6 +388,7 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
     gl!.uniform2f(gpu.uCam, drawnYaw, drawnPitch)
     gl!.uniform1f(gpu.uHover, dragging ? -1 : hover)
     gl!.uniform1f(gpu.uTime, (t / 1000) % 1000)
+    gl!.uniform1f(gpu.uRays, QUALITY_DRAW[settings.quality].rays)
     gl!.drawArrays(gl!.TRIANGLES, 0, 6)
   }
 
@@ -457,6 +496,18 @@ export function createRingRenderer(canvas: HTMLCanvasElement, read: () => RingIn
 
   return {
     pick,
+    setSettings(next) {
+      const resize = next.quality !== settings.quality
+      settings = next
+      sinceDraw = 0
+      if (resize) {
+        // A new size, timed afresh: what the GPU managed before says nothing.
+        quality = 0
+        calibrating = true
+        calibration = []
+        size()
+      }
+    },
     setHover(u) {
       hover = u === null ? -1 : clamp(u, 0, 1)
     },

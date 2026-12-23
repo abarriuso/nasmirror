@@ -1,6 +1,6 @@
 [package]
 name = "nasmirror"
-version = "0.10.0"
+version = "0.11.0"
 description = "Mirror folders to a NAS or drives with Robocopy, with optional versioned snapshots via Restic"
 authors = ["Adrián Barriuso"]
 license = "MIT"
@@ -42,6 +42,7 @@ windows = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
+    "Win32_System_Threading",
 ] }
 
 [profile.release]

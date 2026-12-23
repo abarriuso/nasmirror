@@ -1,7 +1,11 @@
 pub mod commands;
+pub mod drives;
+pub mod endpoints;
 pub mod engine;
 pub mod history;
 pub mod profiles;
+pub mod shadow;
+pub mod verify;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,6 +24,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(commands::JobRegistry::default())
+        .manage(commands::WakeRegistry::default())
+        .manage(commands::VerifyRegistry::default())
         .setup(|app| {
             #[cfg(windows)]
             {
@@ -47,6 +53,14 @@ pub fn run() {
             commands::delete_history_entry,
             commands::start_job,
             commands::cancel_job,
+            commands::endpoint_status,
+            commands::wake_device,
+            commands::cancel_wake,
+            commands::locate_destination,
+            commands::adopt_destination_drive,
+            commands::eject_drive,
+            commands::verify_copy,
+            commands::cancel_verify,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

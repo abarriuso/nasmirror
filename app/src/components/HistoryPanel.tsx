@@ -6,20 +6,34 @@ import type { HistoryEntry } from '../types'
 import { OUTCOME } from '../outcomes'
 import { useAdvanced } from '../mode'
 
-export function HistoryPanel() {
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
+interface Props {
+  /** The history the app already holds, shown at once; null if not read yet. */
+  initial: HistoryEntry[] | null
+  /** Told of every fresh read or deletion, so the rest of the app keeps in step. */
+  onChange: (entries: HistoryEntry[]) => void
+}
+
+export function HistoryPanel({ initial, onChange }: Props) {
+  // What the app already has, at once: read again behind it, never a blank wait.
+  const [entries, setEntriesState] = useState<HistoryEntry[] | null>(initial)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<{ entry: HistoryEntry; log: string } | null>(null)
   const advanced = useAdvanced()
+  const setEntries = (next: HistoryEntry[]) => {
+    setEntriesState(next)
+    onChange(next)
+  }
 
   useEffect(() => {
     api
       .listHistory()
       .then(setEntries)
       .catch((e: unknown) => {
-        setEntries([])
+        setEntriesState((prev) => prev ?? [])
         setError(e instanceof Error ? e.message : String(e))
       })
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const openLog = async (entry: HistoryEntry) => {

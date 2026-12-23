@@ -36,7 +36,7 @@
   --text: #ece9e1;
   --muted: #9a978f;
   --subtle: #858279;
-  --faint: #6f6c65;
+  --faint: #827f77;
   --accent: #ff6a2b;
   --accent-ink: #0c0c0b;
   --success: #8fcf9f;
@@ -644,6 +644,57 @@ input[type='radio'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.verify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-3);
+  min-width: 0;
+}
+.verify .profile-card__health {
+  min-width: 0;
+}
+.verify__details {
+  flex-basis: 100%;
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.verify__details summary {
+  cursor: pointer;
+}
+.verify__list p {
+  margin: var(--sp-2) 0 var(--sp-1);
+  color: var(--text);
+}
+.verify__list ul {
+  margin: 0;
+  padding-left: var(--sp-4);
+  max-height: 12em;
+  overflow: auto;
+}
+.verify__hint {
+  margin: var(--sp-2) 0 0;
+}
+.profile-card__health--plugged {
+  color: var(--accent);
+}
+.drive-notice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.drive-notice .profile-card__health {
+  min-width: 0;
+}
+.results-panel__notice {
+  margin: 0;
+  color: var(--muted);
+}
+.profile-card__health--info {
+  color: var(--muted);
+}
 .profile-card__health--error {
   color: var(--danger);
 }
@@ -740,6 +791,72 @@ input[type='radio'] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Where a job copies from and to, as it stands: online, asleep, room left. */
+.profile-card__where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-4);
+}
+.endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.endpoint__label {
+  color: var(--faint);
+}
+.endpoint__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.endpoint--good .endpoint__dot {
+  background: var(--success);
+}
+.endpoint--warn {
+  color: var(--warning);
+}
+.endpoint--warn .endpoint__dot {
+  background: var(--warning);
+}
+.endpoint--off .endpoint__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--faint);
+}
+.endpoint--checking .endpoint__dot {
+  animation: endpoint-pulse 1.2s ease-in-out infinite;
+}
+@keyframes endpoint-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .endpoint--checking .endpoint__dot {
+    animation: none;
+  }
+}
+.wake {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.wake__busy,
+.wake__said {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wake__said--bad {
+  color: var(--danger);
+  white-space: normal;
+  max-width: 32ch;
 }
 .profile-card__arrow {
   color: var(--faint);
@@ -862,6 +979,37 @@ input[type='radio'] {
 }
 .preview-panel__danger p {
   margin: 0;
+}
+/* Ransomware's signs: the strongest warning the window gives. */
+.preview-panel__ransom {
+  border-left-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 7%, transparent);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.preview-panel__ransom strong {
+  color: var(--danger);
+}
+.preview-panel__ransom-title {
+  font-size: 1.05em;
+}
+.preview-panel__space {
+  margin: 0;
+  color: var(--muted);
+}
+.preview-panel__space--warn {
+  color: var(--text);
+  border-left: 2px solid var(--warning);
+  padding: 2px 0 2px var(--sp-4);
+}
+.preview-panel__space--warn strong {
+  color: var(--warning);
+  font-weight: 500;
+}
+.preview-panel__overfill {
+  padding-left: calc(var(--sp-4) + 2px);
 }
 .preview-panel__stop {
   border-left: 2px solid var(--danger);
@@ -1058,6 +1206,74 @@ input[type='radio'] {
 .ring__spans .mode-switch__option {
   font-size: var(--fs-xs);
   padding: var(--sp-1) var(--sp-2);
+}
+.ring__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* How the ring is drawn: a small panel that opens above the caption. */
+.ring-settings {
+  position: relative;
+  display: flex;
+}
+.ring-settings__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-1);
+  border: 0;
+  color: var(--subtle);
+}
+.ring-settings__toggle:hover,
+.ring-settings__toggle[aria-expanded='true'] {
+  color: var(--text);
+  border: 0;
+}
+.ring-settings__panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--sp-2));
+  z-index: 4;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-variant-numeric: normal;
+}
+.ring-settings__note {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.ring-settings__row {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  row-gap: 2px;
+}
+.ring-settings__label {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ring-settings__options {
+  display: flex;
+  gap: var(--sp-1);
+}
+.ring-settings__options .mode-switch__option {
+  font-size: var(--fs-xs);
+  padding: var(--sp-1) var(--sp-2);
+}
+.ring-settings__hint {
+  grid-column: 2;
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+  line-height: 1.4;
 }
 
 .job-view__foot {

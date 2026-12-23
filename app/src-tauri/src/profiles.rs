@@ -73,6 +73,43 @@ fn save_to(path: &Path, profiles: &[Profile]) -> std::io::Result<()> {
 
 /// Passwords are never persisted: `Credentials.password` is cleared here as a
 /// safeguard, since the GUI keeps it only in the in-memory request.
+/// The volume a job's destination drive is remembered by. Kept while the
+/// destination stays on the same letter, even if another drive is plugged
+/// in there now: saving a job (to rename it, say) must not make it adopt a
+/// stranger's drive. Taken anew from the drive there when the letter
+/// changed, or nothing was remembered; none for a share.
+fn remembered_volume(profile: &Profile, saved: Option<&Profile>) -> Option<crate::drives::VolumeId> {
+    use crate::drives::{letter_of, volume_at};
+    let letter = letter_of(&profile.destination)?;
+    let kept = saved
+        .filter(|s| letter_of(&s.destination) == Some(letter))
+        .and_then(|s| s.destination_volume.clone())
+        .or_else(|| profile.destination_volume.clone().filter(|_| saved.is_none()));
+    kept.or_else(|| volume_at(letter))
+}
+
+/// Remembers the drive now at the job's destination letter as its own.
+pub fn adopt_destination_drive(id: &str) -> std::io::Result<Vec<Profile>> {
+    adopt_in(&profiles_path(), id)
+}
+
+fn adopt_in(path: &Path, id: &str) -> std::io::Result<Vec<Profile>> {
+    let mut profiles = load_from(path)?;
+    let profile = profiles
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or_else(|| std::io::Error::other("the job no longer exists"))?;
+    let letter = crate::drives::letter_of(&profile.destination)
+        .ok_or_else(|| std::io::Error::other("the destination is not a local drive"))?;
+    profile.destination_volume = Some(
+        crate::drives::volume_at(letter)
+            .ok_or_else(|| std::io::Error::other(format!("there is no drive at {letter}:")))?,
+    );
+    // Written as is: `upsert_in` would keep the drive remembered before.
+    save_to(path, &profiles)?;
+    Ok(profiles)
+}
+
 pub fn upsert_profile(profile: Profile) -> std::io::Result<Vec<Profile>> {
     upsert_in(&profiles_path(), profile)
 }
@@ -82,6 +119,8 @@ fn upsert_in(path: &Path, mut profile: Profile) -> std::io::Result<Vec<Profile>>
         creds.password.clear();
     }
     let mut profiles = load_from(path)?;
+    let saved = profiles.iter().find(|p| p.id == profile.id);
+    profile.destination_volume = remembered_volume(&profile, saved);
     if let Some(existing) = profiles.iter_mut().find(|p| p.id == profile.id) {
         *existing = profile;
     } else {
@@ -111,6 +150,45 @@ pub fn find_profile(id_or_name: &str) -> std::io::Result<Option<Profile>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn on(destination: &str, serial: Option<u32>) -> Profile {
+        let mut p = profile("v");
+        p.destination = destination.into();
+        p.destination_volume = serial.map(|serial| crate::drives::VolumeId { serial, label: "B".into() });
+        p
+    }
+
+    #[test]
+    fn the_remembered_drive_is_kept_while_the_letter_is() {
+        // Q: is assumed free on a test machine: no drive to take a volume from.
+        let saved = on(r"Q:ackup", Some(7));
+        // Renamed, the form sending no volume: still the same drive.
+        let v = remembered_volume(&on(r"Q:ackupdocs", None), Some(&saved));
+        assert_eq!(v.map(|v| v.serial), Some(7));
+        // Another letter: the old drive is no longer meant.
+        assert_eq!(remembered_volume(&on(r"R:ackup", None), Some(&saved)), None);
+        // A share has none.
+        assert_eq!(remembered_volume(&on(r"\nas", Some(7)), Some(&saved)), None);
+        // A new job keeps what it came with (a copy of another).
+        let v = remembered_volume(&on(r"Q:", Some(9)), None);
+        assert_eq!(v.map(|v| v.serial), Some(9));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adopting_takes_the_drive_there_now() {
+        let dir = temp_dir();
+        let path = dir.join("profiles.json");
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        let mut p = on(&format!(r"{system}
+asmirror-test"), Some(1));
+        p.id = "a".into();
+        save_to(&path, &[p]).unwrap();
+        let after = adopt_in(&path, "a").unwrap();
+        let now = crate::drives::volume_at(crate::drives::letter_of(&system).unwrap()).unwrap();
+        assert_eq!(after[0].destination_volume.as_ref().map(|v| v.serial), Some(now.serial));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nasmirror-profiles-{}", uuid::Uuid::new_v4()));
