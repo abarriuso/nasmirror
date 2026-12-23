@@ -5,10 +5,9 @@
 <h1 align="center">NASMirror</h1>
 
 <p align="center">
-  <strong>Keep a copy of your folders on a NAS or an external drive, in one click.</strong><br>
-  A simple window for tools that already come with Windows: see what will change
-  before anything happens, copy only what changed, and get it done faster than
-  dragging the folder in File Explorer.
+  <strong>Keeps a copy of your folders on a NAS or an external drive.</strong><br>
+  A window for robocopy and other tools that already come with Windows. It shows
+  what will change before copying, and only copies what changed.
 </p>
 
 <p align="center">
@@ -35,24 +34,16 @@
 
 ## What it is
 
-NASMirror is a free, open-source Windows app (MIT licence) for one everyday
-task: keeping a copy of a folder (photos, documents, projects) on a NAS
-(Synology, QNAP, TrueNAS, Unraid or any Windows network share) or on an
-external drive.
+NASMirror is a free, open-source Windows app (MIT licence) that keeps a copy of
+a folder (photos, documents, projects) on a NAS (Synology, QNAP, TrueNAS, Unraid
+or any Windows network share) or on an external drive.
 
-### NASMirror is a window, not a new copy program
+### The tools it uses
 
-NASMirror does not copy, wake or connect anything by itself. **All the real
-work is done by tools that already exist, made by other people**, most of
-them built into Windows. None of them was written by NASMirror's author.
-
-What NASMirror adds is a simple window that puts those tools together, so you
-don't need to learn their commands, plus a few safety checks around them.
-
-Think of it as a remote control: the TV does the work, and the remote just
-puts the buttons you need in one place.
-
-These are the tools it uses, and what each one does:
+NASMirror does not copy, wake or connect anything by itself. That is done by
+**programs other people made**, most of them built into Windows. What I wrote is
+the window that runs them, so you don't need to learn their commands, and a few
+safety checks around them.
 
 | What you need | Tool that does it | Who makes it | What NASMirror does with it |
 |---|---|---|---|
@@ -62,9 +53,8 @@ These are the tools it uses, and what each one does:
 | **Run a job on its own**, say every night | **Task Scheduler**, the scheduler built into Windows | Microsoft | Has a mode that runs a saved job with no window (`nasmirror.exe --job "Photos to the NAS"`), which Task Scheduler can start. NASMirror does not create the scheduled task for you yet: you set it up in Task Scheduler ([how](#unattended-mode)) |
 | **Backups with old versions** (optional) | **[restic](https://restic.net/)**, a backup program that encrypts your files and keeps every past version | The restic open-source project | Runs restic for you and shows its progress. You install restic separately |
 
-Everything in this table works without NASMirror too, if you are comfortable
-typing commands. NASMirror is for people who would rather press a button and
-see, before anything happens, what is going to change.
+You can use all of these without NASMirror if you are comfortable typing
+commands.
 
 ### What a job looks like
 
@@ -79,11 +69,6 @@ press **Start**, NASMirror:
    shows live progress, speed and time left;
 4. tells you how it went, and keeps the log of every run.
 
-It is for anyone who copies the same folders to a NAS or a drive every so
-often and has watched File Explorer crawl through thousands of small files,
-stop halfway on an error, or ask *Replace or skip?* about files that never
-changed.
-
 ### Is this a backup?
 
 Only with the **restic** engine. With **robocopy**, NASMirror *synchronises*:
@@ -95,9 +80,9 @@ snapshots, for instance).
 
 ## Why not just drag the folder in File Explorer?
 
-Explorer is fine for a one-off copy of a few big files. For keeping a folder
-in step with a NAS, this is what changes. The figures come from the
-[benchmark](#benchmark) below.
+Explorer is fine for a one-off copy of a few big files. These are the
+differences when you copy the same folder to a NAS again and again. The figures
+come from the [benchmark](#benchmark) below.
 
 | | File Explorer | NASMirror |
 |---|---|---|
@@ -126,7 +111,7 @@ a folder, both copying the same test folders from a PC to a NAS.
 
 - **Setup:** Windows 11 Pro, Ryzen 7 5700X3D, NVMe SSD, gigabit Ethernet,
   a home NAS over SMB. A different NAS or network gives different absolute
-  numbers; the gap between the two tools is the point.
+  numbers, so look at the gap between the two tools.
 - **Test files:** generated random data (incompressible, like photos and
   video), so neither compression nor deduplication can help either tool.
 - **Runs:** 3 per tool and test. For the first copy, alternating which tool
@@ -292,47 +277,47 @@ by hand:
 
 ## Features
 
-- **Several named jobs** — create, edit and delete sync jobs. Each one
+- **Several named jobs**: create, edit and delete sync jobs. Each one
   remembers its source, destination, engine, mode, network credentials and
   advanced options.
-- **Preview** (robocopy) — before copying, the app works out what needs doing
+- **Preview** (robocopy): before copying, the app works out what needs doing
   and shows a summary (files to copy, new folders, data, deletions in mirror
   mode). While it compares, it shows the folders checked so far, the one it is
   in and what it has found; confirming the preview starts the copy without
   comparing again. Restic jobs go straight to the snapshot.
-- **Every step in view** — checking the paths, waking the NAS, connecting to
-  the share (and as whom), comparing, copying: each with its time and the
+- **Steps**: the window lists every step (checking the paths, waking the NAS,
+  connecting to the share and as whom, comparing, copying) with its time and the
   exact command line it runs.
-- **Home screen** — says in one line whether everything is backed up, and if
+- **Home screen**: says in one line whether everything is backed up, and if
   not, which job needs attention and why (failed, or not run for longer than
-  usual). Data copied this week, runs this month and how many were clean, a
-  30-day activity chart, and each job's last 14 runs at a glance. Only the
-  list of jobs scrolls; the overview stays put.
-- **Live progress** — percentage, transferred/total, speed and time left, and
+  usual). It also has the data copied this week, the runs this month and how
+  many were clean, a 30-day activity chart and each job's last 14 runs. Only the
+  list of jobs scrolls.
+- **Live progress**: percentage, transferred/total, speed and time left, and
   a 3-D ring of 144 bars, each one the copy speed over a slice of time: the
   last minute, the last five, or the whole run. Hover a bar to read it.
-- **What is in the copy** (robocopy) — the files to copy grouped by type
+- **What is in the copy** (robocopy): the files to copy grouped by type
   (photos, video, documents, code, archives...), by folder or by size: in the
   preview, filling in live while it copies, and in the results.
-- **Mirror and add-only modes** — mirror leaves the destination identical to
+- **Mirror and add-only modes**: mirror leaves the destination identical to
   the source (deleting whatever is left over); add-only only adds and updates,
   never deletes. Point a mirror at a folder of its own (`\\nas\copy\Photos`),
   never at the root of a drive or share. The preview lists what a mirror
   would delete, folder by folder. Deleting from a root, deleting 1,000 items
   or 1 GB or more, or deleting a folder named like the source needs an
   explicit yes, and an unattended run refuses it.
-- **Wake-on-LAN** — if the NAS is off, it wakes it over the network first.
-- **SMB credentials** — connects to network shares with a user name and
+- **Wake-on-LAN**: if the NAS is off, it wakes it over the network first.
+- **SMB credentials**: connects to network shares with a user name and
   password. The password is never written to disk.
-- **Advanced options** — threads (`/MT`), unbuffered I/O (`/J`), retries, time
+- **Advanced options**: threads (`/MT`), unbuffered I/O (`/J`), retries, time
   tolerance (`/FFT`), folder and file exclusions.
-- **Restic retention** — set how many daily, weekly and monthly versions to
+- **Restic retention**: set how many daily, weekly and monthly versions to
   keep.
-- **History** — every run is recorded with its date, result, files, data and
+- **History**: every run is recorded with its date, result, files, data and
   duration; the full log of each run is one click away.
-- **Finished notifications** — a system notification when a job ends and the
+- **Finished notifications**: a system notification when a job ends and the
   window is not in the foreground.
-- **Unattended mode (CLI)** — `nasmirror --job "name"` runs a saved job with no
+- **Unattended mode (CLI)**: `nasmirror --job "name"` runs a saved job with no
   window and returns the real exit code, meant for Windows Task Scheduler.
   Jobs that need a password (SMB credentials or restic) cannot run headless
   yet.
@@ -447,7 +432,7 @@ npm run tauri build   # MSI + NSIS installers in src-tauri/target/release/bundle
 
 ## Credits
 
-NASMirror only puts a window on other people's work:
+The copying, waking and connecting is other people's work:
 
 - **Robocopy**, **SMB** and **Task Scheduler** are part of Microsoft Windows.
 - **Wake-on-LAN** is an open network standard.
