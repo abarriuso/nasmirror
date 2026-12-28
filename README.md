@@ -344,26 +344,31 @@ disk, the network or another process runs in Rust. The same engine serves the
 window and the unattended CLI.
 
 ```mermaid
-flowchart LR
-  subgraph win["Window (WebView2)"]
-    UI["React 19 + TypeScript<br/>jobs · form · live view · history"]
-  end
+flowchart TB
+  UI["Window (WebView2)<br/>React 19 + TypeScript"]
+  CLI["nasmirror.exe --job<br/>Task Scheduler"]
   subgraph core["Rust backend (Tauri 2)"]
-    CMD["commands.rs<br/>start_job · cancel_job · profiles · history"]
+    CMD["commands.rs"]
     ENG["engine::run_job"]
-    PROF[("profiles.json<br/>%APPDATA%/NASMirror")]
-    HIST[("logs + history")]
   end
-  CLI["nasmirror.exe --job name<br/>Task Scheduler, no window"] --> ENG
+  PROF[("Jobs<br/>profiles.json")]
+  HIST[("Logs and<br/>history")]
   UI -->|invoke| CMD
+  ENG -->|events| UI
+  CLI --> ENG
   CMD --> ENG
-  ENG -->|events: phase · progress · scan · finished| UI
   CMD --> PROF
   ENG --> HIST
-  ENG --> WOL["Wake-on-LAN<br/>magic packet"]
-  ENG --> NET["net use<br/>password kept in memory only"]
-  ENG --> RC["robocopy.exe"]
-  ENG --> RS["restic.exe"]
+```
+
+The tools the engine runs, in order (robocopy or restic, as the job says):
+
+```mermaid
+flowchart TB
+  ENG["engine::run_job"] --> WOL["Wake-on-LAN<br/>magic packet, if set"]
+  WOL --> NET["net use, for a share<br/>password kept in memory only"]
+  NET --> RC["robocopy.exe"]
+  NET --> RS["restic.exe"]
   RC & RS --> DEST[("NAS share or drive")]
 ```
 

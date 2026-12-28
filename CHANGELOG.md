@@ -51,6 +51,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The home screen appears whole when the window opens: nothing moves as it
   loads, and jobs with runs no longer read "No runs yet" for a moment.
 
+### Fixed
+- In a short window, or with many jobs in trouble, the home screen's overview
+  left the list of jobs no room, and **Start** could not be seen. There the
+  whole page scrolls now.
+- Jobs or a history that could not be read were shown as if there were none.
+  The window now says that they could not be read, and why.
+- A long job name without spaces was cut off.
+- The size on a folder's tile was hard to read on the strongest orange.
+- Spacing: the checkboxes in the advanced options, the room left under the
+  ransomware warning, and the empty history.
+- `nasmirror --help` wraps at the width of the terminal.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

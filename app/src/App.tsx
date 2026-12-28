@@ -145,6 +145,8 @@ export default function App() {
   const [job, setJob] = useState<JobState>(emptyJobState())
   const [busy, setBusy] = useState(false)
   const [loadingProfiles, setLoadingProfiles] = useState(true)
+  /** Why the saved jobs could not be read: not the same as having none. */
+  const [profilesError, setProfilesError] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryEntry[]>([])
   // Until the first read, an empty history is not "no runs yet".
   const [historyRead, setHistoryRead] = useState(false)
@@ -175,7 +177,7 @@ export default function App() {
     const profilesRead = api
       .listProfiles()
       .then(setProfiles)
-      .catch((e) => showError(errorMessage(e)))
+      .catch((e) => setProfilesError(errorMessage(e)))
     // Shown together: jobs without their history read as never run, and
     // everything below the overview moved when it arrived.
     void Promise.all([profilesRead, refreshHistory()]).then(() => setLoadingProfiles(false))
@@ -648,6 +650,7 @@ export default function App() {
             history={history}
             busy={busy}
             loading={loadingProfiles}
+            error={profilesError}
             onNew={() => setView({ kind: 'form' })}
             onEdit={(p) => setView({ kind: 'form', editing: p })}
             onDelete={deleteProfile}
@@ -755,6 +758,7 @@ function ProfileList({
   profiles,
   busy,
   loading,
+  error,
   onNew,
   onEdit,
   onDelete,
@@ -769,6 +773,8 @@ function ProfileList({
   history: HistoryEntry[]
   busy: boolean
   loading: boolean
+  /** Why the saved jobs could not be read, if they could not. */
+  error: string | null
   onNew: () => void
   onEdit: (p: Profile) => void
   onDelete: (p: Profile) => void
@@ -850,7 +856,13 @@ function ProfileList({
           New job
         </button>
       </div>
-      {profiles.length === 0 && (
+      {profiles.length === 0 && error !== null && (
+        <div className="empty" role="alert">
+          <p className="empty__title">The saved jobs could not be read.</p>
+          <p className="empty__text">{error}</p>
+        </div>
+      )}
+      {profiles.length === 0 && error === null && (
         <div className="empty">
           <p className="empty__title">Nothing to copy yet.</p>
           <p className="empty__text">
