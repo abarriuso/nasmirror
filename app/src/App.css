@@ -424,6 +424,7 @@ input[type='radio'] {
 }
 .advanced-grid label.field--checkbox {
   flex-direction: row;
+  gap: var(--sp-3);
   grid-column: span 2;
   font-size: var(--fs-sm);
   color: var(--text);
@@ -702,34 +703,40 @@ input[type='radio'] {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
+  overflow-wrap: anywhere;
 }
 
-/* The home stays put; only the jobs scroll, under their own heading. */
-.app-main--list {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-bottom: 0;
-}
-.app-main--list .screen,
-.app-main--list .profile-list {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.app-main--list .home,
-.app-main--list .screen-head {
-  flex: none;
-}
-.app-main--list .profile-cards {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-bottom: var(--sp-7);
-  /* The last rows fade out under the window's edge rather than being cut. */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-6)), transparent);
+/* With room to spare, the home stays put and only the jobs scroll, under
+   their own heading. In a short window, or with many jobs in trouble, the
+   overview would leave the list no room: there the whole page scrolls. */
+@media (min-height: 721px) and (min-width: 961px), (min-height: 861px) {
+  .app-main--list:not(:has(.home__issue:nth-child(5))) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 0;
+
+    .screen,
+    .profile-list {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .home,
+    .screen-head {
+      flex: none;
+    }
+    .profile-cards {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding-bottom: var(--sp-7);
+      /* The last rows fade out under the window's edge rather than being cut. */
+      mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-6)), transparent);
+    }
+  }
 }
 .app-main--list .profile-cards::-webkit-scrollbar {
   width: 10px;
@@ -996,7 +1003,6 @@ input[type='radio'] {
   font-size: 1.05em;
 }
 .preview-panel__space {
-  margin: 0;
   color: var(--muted);
 }
 .preview-panel__space--warn {
@@ -1092,6 +1098,7 @@ input[type='radio'] {
   min-width: 0;
 }
 .job-view__name {
+  overflow-wrap: anywhere;
   font-size: var(--fs-lg);
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -1415,6 +1422,7 @@ input[type='radio'] {
   margin: var(--sp-3) 0 var(--sp-5);
 }
 .results-panel__job strong {
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 .results-panel__route {
@@ -1497,6 +1505,16 @@ input[type='radio'] {
   display: flex;
   gap: var(--sp-2);
 }
+/* Only if reading it takes long enough to notice. */
+.history__loading {
+  color: var(--muted);
+  animation: history-loading 0.2s 0.3s both;
+}
+@keyframes history-loading {
+  from {
+    opacity: 0;
+  }
+}
 .history__error {
   color: var(--danger);
   margin-bottom: var(--sp-4);
@@ -1527,6 +1545,7 @@ input[type='radio'] {
   gap: var(--sp-4);
 }
 .history__line strong {
+  overflow-wrap: anywhere;
   font-weight: 400;
   font-size: var(--fs-md);
 }
