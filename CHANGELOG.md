@@ -4,6 +4,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
 ### Added
 - A guard against ransomware. Before copying, the scan looks for what
   encrypted files leave behind: extensions ransomware gives them, ransom
@@ -62,6 +64,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Spacing: the checkboxes in the advanced options, the room left under the
   ransomware warning, and the empty history.
 - `nasmirror --help` wraps at the width of the terminal.
+- `install.ps1` checks the installer it downloads against the SHA-256
+  GitHub gives for it, and stops if they differ.
+
+### Security
+- Updated the cookie library past its advisory, and the Rust libraries
+  serde_json, tokio, url, rustix and zbus past theirs.
 
 ## [0.10.0] - 2026-12-18
 
