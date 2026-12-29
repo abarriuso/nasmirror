@@ -284,6 +284,17 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
         </div>
       )}
 
+      {/^[a-z]:/i.test(profile.destination.trim()) && (
+        <label className="field field--checkbox">
+          <input
+            type="checkbox"
+            checked={!!profile.eject_after}
+            onChange={(e) => setProfile((p) => ({ ...p, eject_after: e.target.checked }))}
+          />
+          <span>Eject the destination drive when the copy is done, so it can be unplugged safely</span>
+        </label>
+      )}
+
       <label className="field field--checkbox">
         <input type="checkbox" checked={needsWol} onChange={(e) => setNeedsWol(e.target.checked)} />
         <span>Wake the NAS over the network (Wake-on-LAN) if it is off, whether it is the source or the destination</span>
@@ -403,6 +414,19 @@ export function ProfileForm({ initial, onCancel, onSave }: Props) {
                 />
                 Copy what folder links point to (junctions, symbolic links)
               </label>
+              {!/^(\\\\|\/\/)/.test(profile.source.trim()) && (
+                <label
+                  className="field--checkbox"
+                  title="Reads the source from a shadow copy of its drive (VSS), so files other programs have open, such as an Outlook .pst or a database, are copied too, each as it was at one instant. Windows only allows it when NASMirror runs as administrator: for a scheduled job, tick “Run with highest privileges” in Task Scheduler."
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!profile.advanced.shadow_copy}
+                    onChange={(e) => setAdv('shadow_copy', e.target.checked)}
+                  />
+                  Copy files that are open in other programs (shadow copy; needs administrator)
+                </label>
+              )}
               <label>
                 Exclude folders
                 <input

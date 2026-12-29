@@ -33,11 +33,32 @@ pub struct HistoryEntry {
     /// Whether there is a `.log` to show. A job that fails before the copy
     /// starts (Wake-on-LAN, connection, restic password) never writes one.
     pub has_log: bool,
+    /// How long the copy itself took, without waking, connecting or
+    /// scanning: what its speed is measured over. Robocopy jobs only.
+    #[serde(default)]
+    pub copy_secs: Option<f64>,
+    /// The destination's free and total bytes when the run ended, when they
+    /// could be read: how fast it fills, run after run.
+    #[serde(default)]
+    pub free_bytes: Option<u64>,
+    #[serde(default)]
+    pub total_bytes: Option<u64>,
+}
+
+/// The destination's room, given up after a few seconds: a share that
+/// stopped answering must not hold the end of the job.
+fn space_now(destination: &str) -> Option<(u64, u64)> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let destination = destination.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::endpoints::space_of(&destination));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten()
 }
 
 /// Records a real run. Dry runs are not recorded: they copy nothing and would
 /// only add noise to the history.
-pub fn record(log_path: &Path, profile: &Profile, result: &JobResult) {
+pub fn record(log_path: &Path, profile: &Profile, result: &JobResult, copy_secs: Option<f64>) {
     let Some(stem) = log_path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
         return;
     };
@@ -46,6 +67,11 @@ pub fn record(log_path: &Path, profile: &Profile, result: &JobResult) {
         Some(EngineSummary::Restic(s)) => (s.files_new + s.files_changed, s.data_added),
         None => (0, 0),
     };
+    // Only after a run that reached the destination: otherwise it is not
+    // there to ask, or not worth the wait.
+    let reached = !matches!(result.outcome, Outcome::ConnectionError | Outcome::Cancelled)
+        && result.summary.is_some();
+    let space = if reached { space_now(&profile.destination) } else { None };
     let entry = HistoryEntry {
         id: stem,
         finished_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
@@ -60,6 +86,9 @@ pub fn record(log_path: &Path, profile: &Profile, result: &JobResult) {
         files_copied,
         bytes_copied,
         has_log: log_path.is_file(),
+        copy_secs,
+        free_bytes: space.map(|s| s.0),
+        total_bytes: space.map(|s| s.1),
     };
     let Ok(text) = serde_json::to_string_pretty(&entry) else {
         return;
@@ -122,6 +151,9 @@ pub fn list(log_dir: &Path) -> Vec<HistoryEntry> {
             files_copied: 0,
             bytes_copied: 0,
             has_log: true,
+            copy_secs: None,
+            free_bytes: None,
+            total_bytes: None,
         });
     }
 
@@ -265,6 +297,9 @@ mod tests {
                 files_copied: 3,
                 bytes_copied: 1024,
                 has_log: true,
+                copy_secs: Some(4.0),
+                free_bytes: Some(1 << 30),
+                total_bytes: Some(1 << 40),
             })
             .unwrap(),
         )

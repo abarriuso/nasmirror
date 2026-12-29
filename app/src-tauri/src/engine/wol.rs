@@ -55,8 +55,14 @@ async fn send_magic(pkt: &[u8; 102]) {
 /// DNS resolution runs in `spawn_blocking` because `to_socket_addrs` is
 /// synchronous and can be slow on some networks.
 pub async fn host_reachable(host: &str) -> bool {
+    probe_host(host).await.is_some()
+}
+
+/// How long `host` took to accept a connection on its SMB port (445), or
+/// None when it did not within 1.5 s: asleep, off, or not on this network.
+pub async fn probe_host(host: &str) -> Option<Duration> {
     if host.is_empty() {
-        return false;
+        return None;
     }
     let addr_str = format!("{host}:445");
     let resolved = tokio::task::spawn_blocking(move || addr_str.to_socket_addrs())
@@ -64,13 +70,12 @@ pub async fn host_reachable(host: &str) -> bool {
         .ok()
         .and_then(|r| r.ok())
         .and_then(|mut addrs| addrs.next());
-    let Some(sockaddr) = resolved else {
-        return false;
-    };
-    matches!(
-        timeout(Duration::from_millis(1500), TcpStream::connect(sockaddr)).await,
-        Ok(Ok(_))
-    )
+    let sockaddr = resolved?;
+    let start = tokio::time::Instant::now();
+    match timeout(Duration::from_millis(1500), TcpStream::connect(sockaddr)).await {
+        Ok(Ok(_)) => Some(start.elapsed()),
+        _ => None,
+    }
 }
 
 /// Sends the magic packet. If a host is given, resends it every 3 s for up to
@@ -116,6 +121,11 @@ pub async fn wake_and_wait(
         }
     }
     Err(WolError::Timeout(host.to_string()))
+}
+
+/// Whether `mac` is a MAC address the magic packet can be built for.
+pub fn valid_mac(mac: &str) -> bool {
+    parse_mac(mac).is_ok()
 }
 
 pub fn guess_host_from_share(share: &str) -> Option<String> {
