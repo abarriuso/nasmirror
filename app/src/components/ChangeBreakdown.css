@@ -236,7 +236,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: color-mix(in oklab, var(--accent) calc(var(--weight) * 85%), var(--tile));
+  background: color-mix(in oklab, var(--accent) calc(var(--weight) * 58%), var(--tile));
   transition: box-shadow var(--transition);
 }
 .tile--drill {
@@ -274,7 +274,7 @@
   white-space: nowrap;
 }
 .tile__size {
-  color: color-mix(in oklab, var(--text) 78%, transparent);
+  color: var(--text);
   font-size: var(--fs-2xs);
   font-variant-numeric: tabular-nums;
 }

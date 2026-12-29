@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api } from '../api'
 import type { Breakdown, JobResult, Profile } from '../types'
-import { formatBytes, formatCount, formatDuration } from '../format'
+import { formatBytes, formatCount, formatDuration, formatSpeed } from '../format'
+import { speedStats, type SpeedStats } from '../speedStats'
+import type { SpeedSample } from './speedChartRenderer'
 import { OUTCOME } from '../outcomes'
 import { JobSteps, type JobStep } from './JobSteps'
 import { ChangeBreakdown } from './ChangeBreakdown'
@@ -17,6 +19,8 @@ interface Props {
   /** What the scan found to copy, and what the copy copied in its rows. */
   planned: Breakdown | null
   copied: Breakdown | null
+  /** The copy's speed over the whole run, oldest first. */
+  speed: SpeedSample[]
   onClose: () => void
   onOpenLogDir: () => void
 }
@@ -39,8 +43,41 @@ function explainRobocopyExit(code: number, mirror: boolean): string {
   return bits.join(', ')
 }
 
-export function ResultsPanel({ result, profile, steps, planned, copied, onClose, onOpenLogDir }: Props) {
+/** "5 s", "1 min": how long the stretch the fastest and slowest are read over. */
+function stretchText(ms: number): string {
+  const sec = Math.round(ms / 1000)
+  return sec < 90 ? `${sec} s` : `${Math.round(sec / 60)} min`
+}
+
+/** The copy's speed: on average while copying, and its fastest and slowest stretch. */
+function SpeedRows({ stats }: { stats: SpeedStats | null }) {
+  if (!stats) return null
+  const over = stretchText(stats.windowMs)
+  return (
+    <>
+      <tr>
+        <td>Average speed</td>
+        <td>{formatSpeed(stats.average)}</td>
+      </tr>
+      {stats.fastest !== null && stats.slowest !== null && (
+        <>
+          <tr>
+            <td title={`The fastest ${over} of the copy`}>Fastest ({over})</td>
+            <td>{formatSpeed(stats.fastest)}</td>
+          </tr>
+          <tr>
+            <td title={`The slowest ${over} of the copy`}>Slowest ({over})</td>
+            <td>{formatSpeed(stats.slowest)}</td>
+          </tr>
+        </>
+      )}
+    </>
+  )
+}
+
+export function ResultsPanel({ result, profile, steps, planned, copied, speed, onClose, onOpenLogDir }: Props) {
   const info = OUTCOME[result.outcome]
+  const stats = useMemo(() => speedStats(speed), [speed])
   const advanced = useAdvanced()
   const mirror = profile.mode === 'mirror'
   const [log, setLog] = useState<string | null>(null)
@@ -83,6 +120,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
         </p>
       )}
       {result.error && <p className="results-panel__error">{result.error}</p>}
+      {result.notice && <p className="results-panel__notice">{result.notice}</p>}
       {result.summary?.engine === 'robocopy' && (
         <table className="results-table">
           <tbody>
@@ -116,6 +154,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
               <td>Duration</td>
               <td>{formatDuration(result.elapsed_secs)}</td>
             </tr>
+            <SpeedRows stats={stats} />
             {!stopped && advanced && (
               <tr>
                 <td>Result</td>
@@ -151,6 +190,7 @@ export function ResultsPanel({ result, profile, steps, planned, copied, onClose,
               <td>Duration</td>
               <td>{formatDuration(result.elapsed_secs)}</td>
             </tr>
+            <SpeedRows stats={stats} />
             <tr>
               <td>Version id</td>
               <td className="mono">{result.summary.snapshot_id.slice(0, 12)}</td>

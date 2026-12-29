@@ -29,7 +29,7 @@ tokio = { version = "1", features = ["process", "rt-multi-thread", "macros", "sy
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "wrap_help"] }
 regex-lite = "0.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -42,6 +42,7 @@ windows = { version = "0.61", features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
+    "Win32_System_Threading",
 ] }
 
 [profile.release]

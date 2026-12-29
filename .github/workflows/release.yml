@@ -2,6 +2,8 @@ name: Release
 
 # Publishes the installers (MSI + NSIS) as a draft release when a version tag
 # is pushed, e.g.:  git tag v0.9.0 && git push origin v0.9.0
+# Only once every check in CI passes and the tag matches the app's version.
+# Started by hand on a branch, it builds the installers and publishes nothing.
 on:
   push:
     tags: ['v*']
@@ -11,7 +13,19 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node app/scripts/check-version.mjs $TAG
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: [version, ci]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -31,7 +45,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: app
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: NASMirror ${{ github.ref_name }}
           releaseBody: See CHANGELOG.md for the changes in this version.
           releaseDraft: true

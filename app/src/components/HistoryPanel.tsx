@@ -6,20 +6,34 @@ import type { HistoryEntry } from '../types'
 import { OUTCOME } from '../outcomes'
 import { useAdvanced } from '../mode'
 
-export function HistoryPanel() {
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null)
+interface Props {
+  /** The history the app already holds, shown at once; null if not read yet. */
+  initial: HistoryEntry[] | null
+  /** Told of every fresh read or deletion, so the rest of the app keeps in step. */
+  onChange: (entries: HistoryEntry[]) => void
+}
+
+export function HistoryPanel({ initial, onChange }: Props) {
+  // What the app already has, at once: read again behind it, never a blank wait.
+  const [entries, setEntriesState] = useState<HistoryEntry[] | null>(initial)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<{ entry: HistoryEntry; log: string } | null>(null)
   const advanced = useAdvanced()
+  const setEntries = (next: HistoryEntry[]) => {
+    setEntriesState(next)
+    onChange(next)
+  }
 
   useEffect(() => {
     api
       .listHistory()
       .then(setEntries)
       .catch((e: unknown) => {
-        setEntries([])
-        setError(e instanceof Error ? e.message : String(e))
+        // Not an empty history: what was there stays, or nothing is claimed.
+        setError(`The history could not be read: ${e instanceof Error ? e.message : String(e)}`)
       })
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const openLog = async (entry: HistoryEntry) => {
@@ -71,12 +85,10 @@ export function HistoryPanel() {
 
       {error && <p className="history__error">{error}</p>}
 
-      {entries === null && (
-        <div aria-busy="true" aria-live="polite">
-          <span className="sr-only">Loading history…</span>
-          <div className="skeleton-card" />
-          <div className="skeleton-card" />
-        </div>
+      {entries === null && !error && (
+        <p className="history__loading" aria-busy="true" aria-live="polite">
+          Loading history…
+        </p>
       )}
 
       {entries?.length === 0 && (
@@ -85,60 +97,62 @@ export function HistoryPanel() {
         </p>
       )}
 
-      <ul className="history__list" role="list">
-        {entries?.map((entry) => {
-          const badge = entry.outcome ? OUTCOME[entry.outcome] : null
-          return (
-            <li key={entry.id} className="history__item">
-              <div className="history__main">
-                <div className="history__line">
-                  <strong>{entry.profile_name || 'Earlier backup'}</strong>
-                  {badge ? (
-                    <span className={`history__badge history__badge--${badge.tone}`}>
-                      {badge.label}
+      {entries !== null && entries.length > 0 && (
+        <ul className="history__list" role="list">
+          {entries.map((entry) => {
+            const badge = entry.outcome ? OUTCOME[entry.outcome] : null
+            return (
+              <li key={entry.id} className="history__item">
+                <div className="history__main">
+                  <div className="history__line">
+                    <strong>{entry.profile_name || 'Earlier backup'}</strong>
+                    {badge ? (
+                      <span className={`history__badge history__badge--${badge.tone}`}>
+                        {badge.label}
+                      </span>
+                    ) : (
+                      // Logs from versions before run history: only the log text
+                      // is kept, not how the run ended.
+                      <span className="history__badge">No details</span>
+                    )}
+                  </div>
+                  <span className="history__meta" title={entry.finished_at}>
+                    {formatWhen(entry.finished_at)}
+                  </span>
+                  {entry.outcome && (
+                    <span className="history__meta">
+                      {plural(entry.files_copied, 'file')} · {formatBytes(entry.bytes_copied)} ·{' '}
+                      {formatDuration(entry.elapsed_secs)}
                     </span>
-                  ) : (
-                    // Logs from versions before run history: only the log text
-                    // is kept, not how the run ended.
-                    <span className="history__badge">No details</span>
+                  )}
+                  {entry.destination && (
+                    <span className="history__meta history__meta--path">{entry.destination}</span>
+                  )}
+                  {entry.error && (
+                    <span
+                      className={`history__meta-error${badge?.tone === 'warn' ? ' history__meta-error--warn' : ''}`}
+                    >
+                      {entry.error}
+                    </span>
                   )}
                 </div>
-                <span className="history__meta" title={entry.finished_at}>
-                  {formatWhen(entry.finished_at)}
-                </span>
-                {entry.outcome && (
-                  <span className="history__meta">
-                    {plural(entry.files_copied, 'file')} · {formatBytes(entry.bytes_copied)} ·{' '}
-                    {formatDuration(entry.elapsed_secs)}
-                  </span>
-                )}
-                {entry.destination && (
-                  <span className="history__meta history__meta--path">{entry.destination}</span>
-                )}
-                {entry.error && (
-                  <span
-                    className={`history__meta-error${badge?.tone === 'warn' ? ' history__meta-error--warn' : ''}`}
-                  >
-                    {entry.error}
-                  </span>
-                )}
-              </div>
-              <div className="history__actions">
-                {/* A job that fails before copying (connection, WoL) writes no
-                    log, so there is nothing to open. */}
-                {advanced && entry.has_log && (
-                  <button type="button" className="quiet" onClick={() => openLog(entry)}>
-                    View log
+                <div className="history__actions">
+                  {/* A job that fails before copying (connection, WoL) writes no
+                      log, so there is nothing to open. */}
+                  {advanced && entry.has_log && (
+                    <button type="button" className="quiet" onClick={() => openLog(entry)}>
+                      View log
+                    </button>
+                  )}
+                  <button type="button" className="quiet quiet--danger" onClick={() => remove(entry)}>
+                    Delete
                   </button>
-                )}
-                <button type="button" className="quiet quiet--danger" onClick={() => remove(entry)}>
-                  Delete
-                </button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </div>
   )
 }
