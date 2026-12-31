@@ -36,7 +36,7 @@ export const VERTEX_SHADER = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.
  * one ray each would land on a bar or the gap beside it by chance, and the
  * crown would shimmer in moiré. Kept low: only those pixels pay for it.
  */
-export const MAX_RAYS = 4
+const MAX_RAYS = 4
 
 /**
  * The ring's fragment shader. With screen-space derivatives (WebGL 1's

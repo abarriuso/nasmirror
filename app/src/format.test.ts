@@ -283,3 +283,12 @@ describe('sizes set side by side', () => {
     expect(splitSpeed(0)).toEqual(['0', 'B/s'])
   })
 })
+
+describe('formatBytes at the edge of a unit', () => {
+  it('never shows 1024 of a smaller unit', () => {
+    expect(formatBytes(1024 ** 2 - 1)).toBe('1.00 MB')
+    expect(formatBytes(1023)).toBe('1023 B')
+    expect(formatBytes(1023.9 * 1024)).toBe('1023.9 KB')
+    expect(formatBytesOf(1024 ** 3 / 2, 1024 ** 3 - 1)).toEqual(['0.50', '1.00 GB'])
+  })
+})

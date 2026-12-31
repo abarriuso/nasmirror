@@ -20,6 +20,15 @@ describe('foldInto', () => {
     expect(coarse).toHaveLength(2)
   })
 
+  it('keeps its detail after a pause in the samples', () => {
+    let coarse: Bucket[] = []
+    coarse = foldInto(coarse, sample(0, 100))
+    // A minute with nothing, then a steady copy again.
+    for (let i = 0; i < 10; i++) coarse = foldInto(coarse, sample(60_000 + i * BUCKET_MS, 100 + i))
+    expect(coarse).toHaveLength(11)
+    expect(coarse.at(-1)!.bytesPerSec).toBe(109)
+  })
+
   it('halves past the limit, keeping the average', () => {
     let coarse: Bucket[] = []
     for (let i = 0; i <= MAX_BUCKETS; i++) coarse = foldInto(coarse, sample(i * BUCKET_MS, 100))

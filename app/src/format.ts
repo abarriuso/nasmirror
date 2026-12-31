@@ -3,7 +3,8 @@ export function formatBytes(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   let v = bytes
   let i = 0
-  while (v >= 1024 && i < units.length - 1) {
+  // From 1023.95 it would round to a full "1024.0": that is 1.00 of the next unit.
+  while (v >= 1023.95 && i < units.length - 1) {
     v /= 1024
     i++
   }
