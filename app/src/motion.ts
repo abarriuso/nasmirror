@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 /** The motion curve of the app: quick to start, long and soft to settle (--ease-out in CSS). */
-export const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 export const easeOutCubic = (t: number) => 1 - (1 - t) ** 3
 

@@ -8,7 +8,7 @@ const STALE_MIN_MS = 3 * DAY
 /** Unless it usually runs less often: then twice its usual gap. */
 const STALE_DEFAULT_MS = 7 * DAY
 /** Runs shown on each job's strip. */
-export const STRIP_RUNS = 14
+const STRIP_RUNS = 14
 /** Days on the activity chart. */
 export const ACTIVITY_DAYS = 30
 
@@ -36,7 +36,7 @@ export function formatAgo(ms: number): string {
 }
 
 /** The tone of a run: a run with no outcome (an old log) says nothing. */
-export function toneOf(e: HistoryEntry | undefined): Tone {
+function toneOf(e: HistoryEntry | undefined): Tone {
   return e?.outcome ? OUTCOME[e.outcome].tone : 'idle'
 }
 
